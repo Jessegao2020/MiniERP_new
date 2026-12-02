@@ -212,6 +212,33 @@ public partial class PackingListEditorView : UserControl
         catch (Exception ex) { ViewModel.SetStatusMessage($"PDF export failed: {ex.Message}"); }
     }
 
+    private async void ExportXlsx_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!EnsurePackingEditorsCommitted()) return;
+        if (!ViewModel.TryPrepareForExport()) return;
+        if (!await ViewModel.SaveAsync()) return;
+        _dirtyMonitor.MarkClean();
+        Saved?.Invoke(this, EventArgs.Empty);
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel?.StorageProvider is null) { ViewModel.SetStatusMessage("XLSX export is not available on this desktop session."); return; }
+        var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export Packing List XLSX",
+            SuggestedFileName = $"{SanitizeFileName(ViewModel.PackingList.PackingListNumber)}.xlsx",
+            DefaultExtension = "xlsx",
+            FileTypeChoices = new[] { new FilePickerFileType("Excel workbook") { Patterns = new[] { "*.xlsx" } } }
+        });
+        if (file is null) return;
+        try
+        {
+            await using var stream = await file.OpenWriteAsync();
+            PackingListXlsxExporter.Export(ViewModel.PackingList, stream);
+            await stream.FlushAsync();
+            ViewModel.SetStatusMessage("Editable XLSX exported.");
+        }
+        catch (Exception ex) { ViewModel.SetStatusMessage($"XLSX export failed: {ex.Message}"); }
+    }
+
     private async void Save_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePackingEditorsCommitted()) return;
