@@ -100,11 +100,12 @@ public static class ContractXlsxPdfScaleExporter
         var height = picture.OriginalWidth > 0
             ? Math.Max(1, (int)Math.Round(width * picture.OriginalHeight / (double)picture.OriginalWidth))
             : 32;
+        // Anchor to one cell first: ClosedXML uses Move placement for this
+        // overload. Width/Height cannot be assigned in MoveAndSize placement.
+        // Keep the existing logo offset and aspect ratio.
+        picture.MoveTo(sheet.Cell(1, 1), 0, 6);
         picture.Width = width;
         picture.Height = height;
-        // Slight downward offset mirrors the final Quotation PDF alignment where
-        // the visible logo top is level with the company-name block.
-        picture.MoveTo(sheet.Cell(1, 1), 0, 6);
     }
 
     private static void RemoveIntermediateItemRules(IXLWorksheet sheet)
