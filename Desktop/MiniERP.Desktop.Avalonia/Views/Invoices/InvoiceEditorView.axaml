@@ -57,6 +57,7 @@
             <Button Padding="6,2" Background="Transparent" BorderThickness="0" Click="Discard_Click"><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="↶" /><TextBlock Text="Discard" FontSize="10" VerticalAlignment="Center" /></StackPanel></Button>
             <Button Padding="6,2" Background="Transparent" BorderThickness="0" Click="Delete_Click"><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="×" /><TextBlock Text="Delete" FontSize="10" VerticalAlignment="Center" /></StackPanel></Button>
             <Button Padding="6,2" Background="Transparent" BorderThickness="0" Click="ExportPdf_Click"><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="↓" /><TextBlock Text="Export PDF" FontSize="10" VerticalAlignment="Center" /></StackPanel></Button>
+            <Button Padding="6,2" Background="Transparent" BorderThickness="0" Click="ExportXlsx_Click"><StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="▦" /><TextBlock Text="Export XLSX" FontSize="10" VerticalAlignment="Center" /></StackPanel></Button>
             <Border Width="1" Margin="5,3" Background="{DynamicResource ErpBorderBrush}" />
             <Button x:Name="CreateCommercialButton" Padding="7,2" Background="Transparent" BorderThickness="0" Click="CreateCommercial_Click" Content="Create Commercial Invoice" />
             <Button Padding="7,2" Background="Transparent" BorderThickness="0" Click="CreatePackingList_Click" Content="Create Packing List" />

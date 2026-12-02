@@ -665,6 +665,47 @@ public partial class QuotationEditorView : UserControl
         catch (Exception ex) { ViewModel.SetStatusMessage($"PDF export failed: {ex.Message}"); }
     }
 
+    private async void ExportXlsx_Click(object? sender, RoutedEventArgs e)
+    {
+        // Never export uncommitted position edits. Use the same stable, visible
+        // field check as document Save (rather than the legacy control-state check).
+        if (HasMeaningfulPositionEditorChanges())
+        {
+            ViewModel.SetStatusMessage("Save or discard the current position changes before exporting XLSX.");
+            return;
+        }
+
+        if (_editingPosition is null && IsVisuallyBlankNewPositionEditor())
+            ForceBlankPositionEditorState();
+
+        if (!ViewModel.TryPrepareForExport()) return;
+
+        // Persist the complete document before producing a XLSX. If validation,
+        // number uniqueness, or database storage fails, no XLSX may be exported.
+        if (!await ViewModel.SaveAsync()) return;
+        _dirtyMonitor.MarkClean();
+        Saved?.Invoke(this, EventArgs.Empty);
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel?.StorageProvider is null) { ViewModel.SetStatusMessage("XLSX export is not available on this desktop session."); return; }
+        var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export Quotation XLSX",
+            SuggestedFileName = $"{SanitizeFileName(ViewModel.Quotation.QuotationNumber)}.xlsx",
+            DefaultExtension = "xlsx",
+            FileTypeChoices = new[] { new FilePickerFileType("Excel workbook") { Patterns = new[] { "*.xlsx" } } }
+        });
+        if (file is null) return;
+        try
+        {
+            await using var stream = await file.OpenWriteAsync();
+            SalesDocumentXlsxExporter.ExportQuotation(ViewModel.Quotation, stream);
+            await stream.FlushAsync();
+            ViewModel.SetStatusMessage("Editable XLSX exported.");
+        }
+        catch (Exception ex) { ViewModel.SetStatusMessage($"XLSX export failed: {ex.Message}"); }
+    }
+
     private async void CreatePi_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePositionEditApplied()) return;

@@ -227,6 +227,34 @@ public partial class InvoiceEditorView : UserControl
         catch (Exception ex) { ViewModel.SetStatusMessage($"PDF export failed: {ex.Message}"); }
     }
 
+    private async void ExportXlsx_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!EnsurePositionEditorCommitted()) return;
+        if (!ViewModel.TryPrepareForExport()) return;
+        // Like Quotation: never export a document that has not been persisted.
+        if (!await ViewModel.SaveAsync()) return;
+        _dirtyMonitor.MarkClean();
+        Saved?.Invoke(this, EventArgs.Empty);
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel?.StorageProvider is null) { ViewModel.SetStatusMessage("XLSX export is not available on this desktop session."); return; }
+        var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = $"Export {ViewModel.DocumentTitle} XLSX",
+            SuggestedFileName = $"{SanitizeFileName(ViewModel.Invoice.InvoiceNumber)}.xlsx",
+            DefaultExtension = "xlsx",
+            FileTypeChoices = new[] { new FilePickerFileType("Excel workbook") { Patterns = new[] { "*.xlsx" } } }
+        });
+        if (file is null) return;
+        try
+        {
+            await using var stream = await file.OpenWriteAsync();
+            SalesDocumentXlsxExporter.ExportInvoice(ViewModel.Invoice, stream);
+            await stream.FlushAsync();
+            ViewModel.SetStatusMessage("Editable XLSX exported.");
+        }
+        catch (Exception ex) { ViewModel.SetStatusMessage($"XLSX export failed: {ex.Message}"); }
+    }
+
     private async void CreateCommercial_Click(object? sender, RoutedEventArgs e)
     {
         if (ViewModel.Invoice.Type != InvoiceType.Proforma) return;
