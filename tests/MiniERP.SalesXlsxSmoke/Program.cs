@@ -32,7 +32,7 @@ foreach (var count in new[] { 1, 60 })
     CheckSales("Proforma Invoice", i.InvoiceNumber, "PO-TEST", i.TotalAmount, count, false,
         s => SalesDocumentXlsxExporter.ExportInvoice(i, s));
     i.Type = InvoiceType.Commercial; i.InvoiceNumber = "XLSX-INV-TEST";
-    CheckSales("Commercial Invoice", i.InvoiceNumber, "Test bank", i.TotalAmount, count, false,
+    CheckSales("Commercial Invoice", i.InvoiceNumber, "Bank Information: Test bank", i.TotalAmount, count, false,
         s => SalesDocumentXlsxExporter.ExportInvoice(i, s));
     CheckSales("Sales Contract", c.ContractNumber, "Test contract clause", c.TotalAmount, count, true,
         s => ContractXlsxPdfScaleExporter.Export(c, s));
