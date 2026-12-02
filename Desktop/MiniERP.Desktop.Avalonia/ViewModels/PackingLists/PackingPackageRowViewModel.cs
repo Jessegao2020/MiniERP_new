@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using MiniERP.Domain;
+using MiniERP.ApplicationLayer.Services;
 
 namespace MiniERP.Desktop.ViewModels.PackingLists;
 
@@ -17,7 +18,8 @@ public sealed class PackingPackageRowViewModel : INotifyPropertyChanged
     private string _netWeightText;
     private string _grossWeightText;
 
-    public int Id { get; }
+    public int Id { get; private set; }
+    internal void AcceptSavedIdentity(int id) => Id = id;
     public string CartonNumber { get => _cartonNumber; set => SetField(ref _cartonNumber, value ?? string.Empty); }
     public string PackageCountText { get => _packageCountText; set => SetIntegerText(ref _packageCountText, value); }
     public string? Contents { get => _contents; set => SetField(ref _contents, value); }
@@ -33,10 +35,10 @@ public sealed class PackingPackageRowViewModel : INotifyPropertyChanged
     public decimal HeightCm => ParseDecimal(HeightText);
     public decimal NetWeightKg => ParseDecimal(NetWeightText);
     public decimal GrossWeightKg => ParseDecimal(GrossWeightText);
-    public decimal Cbm => decimal.Round(LengthCm * WidthCm * HeightCm / 1_000_000m, 4, MidpointRounding.AwayFromZero);
-    public decimal TotalCbm => Cbm * PackageCount;
-    public decimal TotalNetWeight => NetWeightKg * PackageCount;
-    public decimal TotalGrossWeight => GrossWeightKg * PackageCount;
+    public decimal Cbm => PackingAmounts.Cbm(LengthCm, WidthCm, HeightCm);
+    public decimal TotalCbm => PackingAmounts.Total(Cbm, PackageCount);
+    public decimal TotalNetWeight => PackingAmounts.Total(NetWeightKg, PackageCount);
+    public decimal TotalGrossWeight => PackingAmounts.Total(GrossWeightKg, PackageCount);
 
     public PackingPackageRowViewModel(PackingPackage? source = null)
     {
@@ -52,14 +54,8 @@ public sealed class PackingPackageRowViewModel : INotifyPropertyChanged
     }
 
     public bool TryValidate(out string error)
-    {
-        if (string.IsNullOrWhiteSpace(CartonNumber)) { error = "Every package row needs a carton number or range."; return false; }
-        if (PackageCount <= 0) { error = $"Package count for '{CartonNumber}' must be a whole number greater than zero."; return false; }
-        if (LengthCm < 0 || WidthCm < 0 || HeightCm < 0 || NetWeightKg < 0 || GrossWeightKg < 0)
-        { error = $"Dimensions and weights for '{CartonNumber}' cannot be negative."; return false; }
-        error = string.Empty;
-        return true;
-    }
+        => PackingListRules.TryValidatePackage(CartonNumber, PackageCount, LengthCm, WidthCm, HeightCm,
+            NetWeightKg, GrossWeightKg, out error);
 
     public PackingPackage ToEntity(int sortOrder) => new()
     {

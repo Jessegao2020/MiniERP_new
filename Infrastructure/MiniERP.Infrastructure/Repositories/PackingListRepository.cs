@@ -30,16 +30,19 @@ public sealed class PackingListRepository : Repository<PackingList>, IPackingLis
             ?? throw new InvalidOperationException($"Packing list {packingList.Id} no longer exists.");
 
         CopyHeader(packingList, existing);
-        SyncItems(packingList, existing);
-        SyncPackages(packingList, existing);
+        var goods = SyncItems(packingList, existing);
+        var packages = SyncPackages(packingList, existing);
         await _context.SaveChangesAsync();
+        foreach (var (incoming, stored) in goods) { incoming.Id = stored.Id; incoming.PackingListId = stored.PackingListId; }
+        foreach (var (incoming, stored) in packages) { incoming.Id = stored.Id; incoming.PackingListId = stored.PackingListId; }
     }
 
     private IQueryable<PackingList> Query()
         => _dbSet.AsNoTracking().Include(p => p.Customer).Include(p => p.User).Include(p => p.Items).Include(p => p.Packages);
 
-    private void SyncItems(PackingList source, PackingList target)
+    private List<(PackingListItem Incoming, PackingListItem Stored)> SyncItems(PackingList source, PackingList target)
     {
+        var inserted = new List<(PackingListItem Incoming, PackingListItem Stored)>();
         var incoming = source.Items.ToList();
         var incomingIds = incoming.Where(i => i.Id > 0).Select(i => i.Id).ToHashSet();
         foreach (var old in target.Items.Where(i => !incomingIds.Contains(i.Id)).ToList())
@@ -48,13 +51,20 @@ public sealed class PackingListRepository : Repository<PackingList>, IPackingLis
         foreach (var item in incoming)
         {
             var tracked = item.Id > 0 ? target.Items.FirstOrDefault(i => i.Id == item.Id) : null;
-            if (tracked is null) target.Items.Add(CloneItem(item));
+            if (tracked is null)
+            {
+                var stored = CloneItem(item);
+                target.Items.Add(stored);
+                inserted.Add((item, stored));
+            }
             else CopyItem(item, tracked);
         }
+        return inserted;
     }
 
-    private void SyncPackages(PackingList source, PackingList target)
+    private List<(PackingPackage Incoming, PackingPackage Stored)> SyncPackages(PackingList source, PackingList target)
     {
+        var inserted = new List<(PackingPackage Incoming, PackingPackage Stored)>();
         var incoming = source.Packages.ToList();
         var incomingIds = incoming.Where(i => i.Id > 0).Select(i => i.Id).ToHashSet();
         foreach (var old in target.Packages.Where(i => !incomingIds.Contains(i.Id)).ToList())
@@ -63,9 +73,15 @@ public sealed class PackingListRepository : Repository<PackingList>, IPackingLis
         foreach (var package in incoming)
         {
             var tracked = package.Id > 0 ? target.Packages.FirstOrDefault(i => i.Id == package.Id) : null;
-            if (tracked is null) target.Packages.Add(ClonePackage(package));
+            if (tracked is null)
+            {
+                var stored = ClonePackage(package);
+                target.Packages.Add(stored);
+                inserted.Add((package, stored));
+            }
             else CopyPackage(package, tracked);
         }
+        return inserted;
     }
 
     private static void CopyHeader(PackingList source, PackingList target)

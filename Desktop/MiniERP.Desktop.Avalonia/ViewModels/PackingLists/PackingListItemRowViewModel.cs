@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using MiniERP.Domain;
+using MiniERP.ApplicationLayer.Services;
 
 namespace MiniERP.Desktop.ViewModels.PackingLists;
 
@@ -14,7 +15,8 @@ public sealed class PackingListItemRowViewModel : INotifyPropertyChanged
     private string _quantityText;
     private string _unit;
 
-    public int Id { get; }
+    public int Id { get; private set; }
+    internal void AcceptSavedIdentity(int id) => Id = id;
     public int? SourceArticleId { get; private set; }
     public void SetSourceArticle(int? value) => SourceArticleId = value;
     public string ArticleName { get => _articleName; set => SetField(ref _articleName, value ?? string.Empty); }
@@ -36,18 +38,7 @@ public sealed class PackingListItemRowViewModel : INotifyPropertyChanged
     }
 
     public PackingListItemRowViewModel(Article source)
-    {
-        SourceArticleId = source.Id;
-        _articleName = !string.IsNullOrWhiteSpace(source.Name_EN)
-            ? source.Name_EN
-            : !string.IsNullOrWhiteSpace(source.Name)
-                ? source.Name
-                : $"Article {source.Id}";
-        _description = source.Description_EN;
-        _specification = !string.IsNullOrWhiteSpace(source.Specs_EN) ? source.Specs_EN : source.Specification;
-        _quantityText = "1";
-        _unit = "PCS";
-    }
+        : this(PackingListRules.CreateItemSnapshot(source)) { }
 
     public PackingListItemRowViewModel(string articleName, string? description,
         string? specification, int? sourceArticleId, decimal quantity, string unit)
@@ -61,13 +52,7 @@ public sealed class PackingListItemRowViewModel : INotifyPropertyChanged
     }
 
     public bool TryValidate(out string error)
-    {
-        if (string.IsNullOrWhiteSpace(ArticleName)) { error = "Every packing-list item needs an article name."; return false; }
-        if (Quantity <= 0) { error = $"Quantity for '{ArticleName}' must be greater than zero."; return false; }
-        if (string.IsNullOrWhiteSpace(Unit)) { error = $"Unit for '{ArticleName}' is required."; return false; }
-        error = string.Empty;
-        return true;
-    }
+        => PackingListRules.TryValidateGoods(ArticleName, Quantity, Unit, out error);
 
     public PackingListItem ToEntity(int sortOrder) => new()
     {

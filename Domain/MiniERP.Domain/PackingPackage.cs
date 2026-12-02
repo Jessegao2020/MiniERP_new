@@ -19,5 +19,5 @@ public class PackingPackage : AuditableEntity
 
     [NotMapped]
     public decimal Cbm
-        => decimal.Round(LengthCm * WidthCm * HeightCm / 1_000_000m, 4, MidpointRounding.AwayFromZero);
+        => PackingAmounts.Cbm(LengthCm, WidthCm, HeightCm);
 }

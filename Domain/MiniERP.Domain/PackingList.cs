@@ -39,11 +39,11 @@ public class PackingList : AuditableEntity
     public int TotalCartons => Packages.Sum(package => Math.Max(1, package.PackageCount));
 
     [NotMapped]
-    public decimal TotalNetWeight => Packages.Sum(package => package.NetWeightKg * Math.Max(1, package.PackageCount));
+    public decimal TotalNetWeight => Packages.Sum(package => PackingAmounts.Total(package.NetWeightKg, Math.Max(1, package.PackageCount)));
 
     [NotMapped]
-    public decimal TotalGrossWeight => Packages.Sum(package => package.GrossWeightKg * Math.Max(1, package.PackageCount));
+    public decimal TotalGrossWeight => Packages.Sum(package => PackingAmounts.Total(package.GrossWeightKg, Math.Max(1, package.PackageCount)));
 
     [NotMapped]
-    public decimal TotalCbm => Packages.Sum(package => package.Cbm * Math.Max(1, package.PackageCount));
+    public decimal TotalCbm => Packages.Sum(package => PackingAmounts.Total(package.Cbm, Math.Max(1, package.PackageCount)));
 }

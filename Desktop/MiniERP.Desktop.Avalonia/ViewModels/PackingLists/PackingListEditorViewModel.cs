@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using MiniERP.ApplicationLayer.Services;
 using MiniERP.Domain;
+using MiniERP.Desktop.Infrastructure;
 
 namespace MiniERP.Desktop.ViewModels.PackingLists;
 
@@ -62,17 +63,9 @@ public sealed class PackingListEditorViewModel : INotifyPropertyChanged
     public PackingListEditorViewModel(PackingList? source)
     {
         IsNew = source is null || source.Id == 0;
-        PackingList = source is null
-            ? new PackingList { PackingListNumber = $"PL-{DateTime.Now:yyyyMMdd-HHmmssfff}", PackingDate = DateTime.Now, DeliveryTerm = "FCA Baoding" }
-            : Clone(source);
-
-        // Converted new documents can arrive with empty terms; apply defaults
-        // only when the document is new and the source supplied no value.
-        if (IsNew)
-        {
-            if (string.IsNullOrWhiteSpace(PackingList.DeliveryTerm))
-                PackingList.DeliveryTerm = "FCA Baoding";
-        }
+        var policy = App.Services.GetRequiredService<AppSettingsService>().GetPackingListPolicy();
+        PackingList = source is null ? PackingListRules.CreateDraft(DateTime.Now, policy) : PackingListRules.Clone(source);
+        if (IsNew) PackingListRules.ApplyDraftDefaults(PackingList, policy);
 
         PackingDate = new DateTimeOffset(PackingList.PackingDate);
         CustomerPoDate = PackingList.CustomerPoDate is null ? null : new DateTimeOffset(PackingList.CustomerPoDate.Value);
@@ -174,11 +167,14 @@ public sealed class PackingListEditorViewModel : INotifyPropertyChanged
         try
         {
             using var scope = App.Services.CreateScope();
-            var service = scope.ServiceProvider.GetRequiredService<IPackingListService>();
-            var sameNumber = await service.GetPackingListByNumberAsync(PackingList.PackingListNumber);
-            if (sameNumber is not null && sameNumber.Id != PackingList.Id) { Status = "Packing List number already exists."; return false; }
-            if (IsNew) { await service.CreatePackingListAsync(PackingList); IsNew = false; }
-            else await service.UpdatePackingListAsync(PackingList);
+            var workflow = scope.ServiceProvider.GetRequiredService<IPackingListWorkflow>();
+            var error = await workflow.SavePreparedAsync(PackingList, IsNew, SelectedCustomerContact?.Id);
+            if (error is not null) { Status = error; return false; }
+            IsNew = false;
+            var goods = PackingList.Items.OrderBy(i => i.SortOrder).ToList();
+            var packages = PackingList.Packages.OrderBy(i => i.SortOrder).ToList();
+            for (var index = 0; index < Items.Count; index++) Items[index].AcceptSavedIdentity(goods[index].Id);
+            for (var index = 0; index < Packages.Count; index++) Packages[index].AcceptSavedIdentity(packages[index].Id);
             Status = "Saved.";
             return true;
         }
@@ -191,8 +187,8 @@ public sealed class PackingListEditorViewModel : INotifyPropertyChanged
         try
         {
             using var scope = App.Services.CreateScope();
-            var service = scope.ServiceProvider.GetRequiredService<IPackingListService>();
-            await service.DeletePackingListAsync(PackingList.Id);
+            var workflow = scope.ServiceProvider.GetRequiredService<IPackingListWorkflow>();
+            await workflow.DeleteAsync(PackingList.Id);
             Status = "Deleted.";
             return true;
         }
@@ -203,55 +199,16 @@ public sealed class PackingListEditorViewModel : INotifyPropertyChanged
 
     private bool TryPrepareDocument(bool requireItems, bool requirePackages)
     {
-        if (string.IsNullOrWhiteSpace(PackingList.PackingListNumber)) { Status = "Packing List number is required."; return false; }
-        if (SelectedCustomer is null) { Status = "Customer is required."; return false; }
-        if (SelectedUser is null) { Status = "User is required."; return false; }
-        if (PackingDate is null) { Status = "Packing date is required."; return false; }
-        if (requireItems && Items.Count == 0) { Status = "Add at least one item before exporting PDF."; return false; }
-        if (requirePackages && Packages.Count == 0) { Status = "Add at least one package/carton row before exporting PDF."; return false; }
-
-        foreach (var item in Items)
-            if (!item.TryValidate(out var error)) { SelectedItem = item; Status = error; return false; }
-        foreach (var package in Packages)
-            if (!package.TryValidate(out var error)) { SelectedPackage = package; Status = error; return false; }
-
-        var customerChanged = PackingList.CustomerId != 0 && PackingList.CustomerId != SelectedCustomer.Id;
-        var userChanged = PackingList.UserId != 0 && PackingList.UserId != SelectedUser.Id;
-
-        PackingList.PackingListNumber = PackingList.PackingListNumber.Trim();
-        PackingList.PackingDate = PackingDate.Value.DateTime;
-        PackingList.CustomerPoDate = CustomerPoDate?.DateTime;
-
-        // Converted packing lists inherit the historical source snapshots. Keep those values
-        // unless the user explicitly selects a different customer/contact/user.
-        if (customerChanged || string.IsNullOrWhiteSpace(PackingList.CustomerNameSnapshot))
-        {
-            PackingList.CustomerNameSnapshot = SelectedCustomer.Name.Trim();
-            PackingList.CustomerAddressSnapshot = BuildCustomerAddress(SelectedCustomer);
-            PackingList.CustomerContactSnapshot = SelectedCustomerContact is null ? null : BuildContactName(SelectedCustomerContact);
-        }
-        else if (SelectedCustomerContact is not null)
-        {
-            var selectedContact = BuildContactName(SelectedCustomerContact);
-            if (string.IsNullOrWhiteSpace(PackingList.CustomerContactSnapshot) ||
-                !string.Equals(selectedContact, PackingList.CustomerContactSnapshot, StringComparison.OrdinalIgnoreCase))
-                PackingList.CustomerContactSnapshot = selectedContact;
-        }
-
-        if (userChanged || string.IsNullOrWhiteSpace(PackingList.SalesContactNameSnapshot))
-        {
-            PackingList.SalesContactNameSnapshot = SelectedUser.Name.Trim();
-            PackingList.SalesContactPhoneSnapshot = SelectedUser.Phone;
-            PackingList.SalesContactEmailSnapshot = SelectedUser.Email;
-        }
-
-        PackingList.CustomerId = SelectedCustomer.Id;
-        PackingList.UserId = SelectedUser.Id;
-        PackingList.Customer = null;
-        PackingList.User = null;
-        PackingList.Items = Items.Select((item, index) => item.ToEntity(index)).ToList();
-        PackingList.Packages = Packages.Select((package, index) => package.ToEntity(index)).ToList();
-        return true;
+        if (PackingListRules.TryPrepare(PackingList, requireItems, requirePackages, SelectedCustomer, SelectedUser,
+            SelectedCustomerContact, PackingDate?.DateTime, CustomerPoDate?.DateTime,
+            Items.Select((item, index) => item.ToEntity(index)).ToList(),
+            Packages.Select((package, index) => package.ToEntity(index)).ToList(),
+            out var error, out var invalidItem, out var invalidPackage))
+            return true;
+        if (invalidItem >= 0) SelectedItem = Items[invalidItem];
+        if (invalidPackage >= 0) SelectedPackage = Packages[invalidPackage];
+        Status = error;
+        return false;
     }
 
     private void RefreshCustomerContacts()
@@ -260,7 +217,7 @@ public sealed class PackingListEditorViewModel : INotifyPropertyChanged
         if (SelectedCustomer is null) return;
         foreach (var c in SelectedCustomer.Contacts.OrderBy(c => c.Name)) CustomerContacts.Add(c);
         if (SelectedCustomer.Id == PackingList.CustomerId && !string.IsNullOrWhiteSpace(PackingList.CustomerContactSnapshot))
-            SelectedCustomerContact = CustomerContacts.FirstOrDefault(c => string.Equals(BuildContactName(c), PackingList.CustomerContactSnapshot, StringComparison.OrdinalIgnoreCase));
+            SelectedCustomerContact = CustomerContacts.FirstOrDefault(c => string.Equals(PackingListRules.BuildContactName(c), PackingList.CustomerContactSnapshot, StringComparison.OrdinalIgnoreCase));
         if (IsNew && PackingList.SourceDocumentType == DocumentSourceType.None && SelectedCustomerContact is null && CustomerContacts.Count == 1)
             SelectedCustomerContact = CustomerContacts[0];
     }
@@ -273,55 +230,6 @@ public sealed class PackingListEditorViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(TotalQuantity)); OnPropertyChanged(nameof(TotalCartons)); OnPropertyChanged(nameof(TotalNetWeight));
         OnPropertyChanged(nameof(TotalGrossWeight)); OnPropertyChanged(nameof(TotalCbm)); OnPropertyChanged(nameof(TotalsText));
     }
-
-    private static string BuildCustomerAddress(Customer customer)
-    {
-        var lines = new List<string>();
-        if (!string.IsNullOrWhiteSpace(customer.AddressLine1)) lines.Add(customer.AddressLine1.Trim());
-        if (!string.IsNullOrWhiteSpace(customer.AddressLine2)) lines.Add(customer.AddressLine2.Trim());
-        var cityLine = string.Join(" ", new[] { customer.PostalCode, customer.City, customer.State }.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!.Trim()));
-        if (!string.IsNullOrWhiteSpace(cityLine)) lines.Add(cityLine);
-        if (!string.IsNullOrWhiteSpace(customer.Country)) lines.Add(customer.Country.Trim());
-        return string.Join(Environment.NewLine, lines);
-    }
-    private static string BuildContactName(CustomerContact contact) => string.IsNullOrWhiteSpace(contact.Title) ? contact.Name.Trim() : $"{contact.Title.Trim()} {contact.Name.Trim()}";
-
-    private static PackingList Clone(PackingList source) => new()
-    {
-        Id = source.Id,
-        PackingListNumber = source.PackingListNumber,
-        PackingDate = source.PackingDate,
-        CustomerId = source.CustomerId,
-        UserId = source.UserId,
-        DeliveryTerm = source.DeliveryTerm,
-        Remarks = source.Remarks,
-        CustomerPoNumber = source.CustomerPoNumber,
-        CustomerPoDate = source.CustomerPoDate,
-        CustomerNameSnapshot = source.CustomerNameSnapshot,
-        CustomerAddressSnapshot = source.CustomerAddressSnapshot,
-        CustomerContactSnapshot = source.CustomerContactSnapshot,
-        SalesContactNameSnapshot = source.SalesContactNameSnapshot,
-        SalesContactPhoneSnapshot = source.SalesContactPhoneSnapshot,
-        SalesContactEmailSnapshot = source.SalesContactEmailSnapshot,
-        SourceDocumentType = source.SourceDocumentType,
-        SourceDocumentId = source.SourceDocumentId,
-        SourceDocumentNumber = source.SourceDocumentNumber,
-        CreatedBy = source.CreatedBy,
-        CreatedAt = source.CreatedAt,
-        LastModifiedBy = source.LastModifiedBy,
-        LastModifiedAt = source.LastModifiedAt,
-        Items = source.Items.Select(i => new PackingListItem
-        {
-            Id = i.Id, SortOrder = i.SortOrder, SourceArticleId = i.SourceArticleId, ArticleName = i.ArticleName,
-            Description = i.Description, Specification = i.Specification, Quantity = i.Quantity, Unit = i.Unit
-        }).ToList(),
-        Packages = source.Packages.Select(p => new PackingPackage
-        {
-            Id = p.Id, SortOrder = p.SortOrder, CartonNumber = p.CartonNumber, PackageCount = p.PackageCount,
-            Contents = p.Contents, LengthCm = p.LengthCm, WidthCm = p.WidthCm, HeightCm = p.HeightCm,
-            NetWeightKg = p.NetWeightKg, GrossWeightKg = p.GrossWeightKg
-        }).ToList()
-    };
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

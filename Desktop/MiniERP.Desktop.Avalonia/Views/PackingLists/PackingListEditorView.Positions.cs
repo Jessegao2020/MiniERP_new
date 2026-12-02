@@ -13,6 +13,7 @@ using MiniERP.Desktop.Infrastructure;
 using MiniERP.Desktop.ViewModels.PackingLists;
 using MiniERP.Desktop.Views.Quotations;
 using MiniERP.Domain;
+using MiniERP.ApplicationLayer.Services;
 
 namespace MiniERP.Desktop.Views.PackingLists;
 
@@ -246,10 +247,9 @@ public partial class PackingListEditorView
     {
         if (_loadingGoods)
             return;
-        GoodsSaveButton.IsEnabled =
-            !string.IsNullOrWhiteSpace(GoodsArticleAutoComplete.Text)
-            && !string.IsNullOrWhiteSpace(GoodsUnitTextBox.Text)
-            && ParseNumber(GoodsQtyTextBox.Text, out var qty) && qty > 0
+        var parsed = ParseNumber(GoodsQtyTextBox.Text, out var qty);
+        GoodsSaveButton.IsEnabled = PackingListRules.TryValidateGoods(GoodsArticleAutoComplete.Text ?? "",
+            parsed ? qty : null, GoodsUnitTextBox.Text ?? "", out _)
             && (_editingGoods is null || !GoodsEditorMatches());
     }
 
@@ -342,10 +342,10 @@ public partial class PackingListEditorView
     {
         var name = (GoodsArticleAutoComplete.Text ?? "").Trim();
         var unit = (GoodsUnitTextBox.Text ?? "").Trim();
-        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(unit)
-            || !ParseNumber(GoodsQtyTextBox.Text, out var qty) || qty <= 0)
+        var parsed = ParseNumber(GoodsQtyTextBox.Text, out var qty);
+        if (!PackingListRules.TryValidateGoods(name, parsed ? qty : null, unit, out var error))
         {
-            ViewModel.SetStatusMessage("Goods article, positive quantity and unit are required.");
+            ViewModel.SetStatusMessage(error);
             return;
         }
 
@@ -452,8 +452,7 @@ public partial class PackingListEditorView
             && ParseNumber(PackWidthTextBox.Text, out var w)
             && ParseNumber(PackHeightTextBox.Text, out var h))
         {
-            PackCbmTextBox.Text = decimal.Round(l * w * h / 1_000_000m,
-                4, MidpointRounding.AwayFromZero).ToString("0.####", CultureInfo.InvariantCulture);
+            PackCbmTextBox.Text = PackingAmounts.Cbm(l, w, h).ToString("0.####", CultureInfo.InvariantCulture);
         }
         else PackCbmTextBox.Text = "";
     }
@@ -546,11 +545,11 @@ public partial class PackingListEditorView
                 ViewModel.SetStatusMessage("Dimensions and weights must be valid non-negative numbers.");
                 return;
             }
-            if (values[i] < 0)
-            {
-                ViewModel.SetStatusMessage("Dimensions and weights cannot be negative.");
-                return;
-            }
+        }
+        if (!PackingListRules.TryValidatePackage(carton, count, values[0], values[1], values[2], values[3], values[4], out var error))
+        {
+            ViewModel.SetStatusMessage(error);
+            return;
         }
 
         var row = _editingPackage ?? new PackingPackageRowViewModel();

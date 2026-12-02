@@ -14,6 +14,7 @@ public sealed class AppSettings
     public QuotationPolicy? QuotationPolicy { get; set; }
     public InvoicePolicy? InvoicePolicy { get; set; }
     public ContractPolicy? ContractPolicy { get; set; }
+    public PackingListPolicy? PackingListPolicy { get; set; }
 }
 
 public sealed class AppSettingsService
@@ -45,6 +46,8 @@ public sealed class AppSettingsService
         CnyPerUsd = Current.CnyPerUsd is > 0m ? Current.CnyPerUsd : null
     };
 
+    public PackingListPolicy GetPackingListPolicy() => Current.PackingListPolicy ?? new PackingListPolicy();
+
     public Task SaveExchangeRateAsync(decimal cnyPerUsd)
         => SaveSettingsAsync(cnyPerUsd, Current.DefaultValidityDays);
 
@@ -61,6 +64,7 @@ public sealed class AppSettingsService
                 QuotationPolicy = Current.QuotationPolicy,
                 InvoicePolicy = Current.InvoicePolicy,
                 ContractPolicy = Current.ContractPolicy,
+                PackingListPolicy = Current.PackingListPolicy,
                 ThemeMode = normalized
             };
             await WriteSettingsAsync(updated);
@@ -104,6 +108,7 @@ public sealed class AppSettingsService
                 QuotationPolicy = Current.QuotationPolicy,
                 InvoicePolicy = Current.InvoicePolicy,
                 ContractPolicy = Current.ContractPolicy,
+                PackingListPolicy = Current.PackingListPolicy,
                 ThemeMode = NormalizeThemeMode(themeMode ?? Current.ThemeMode)
             };
             await WriteSettingsAsync(updated);

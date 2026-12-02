@@ -54,8 +54,8 @@ public sealed class PackingListListViewModel : INotifyPropertyChanged
         {
             var id = SelectedPackingList.Id;
             using var scope = App.Services.CreateScope();
-            var service = scope.ServiceProvider.GetRequiredService<IPackingListService>();
-            await service.DeletePackingListAsync(id);
+            var workflow = scope.ServiceProvider.GetRequiredService<IPackingListWorkflow>();
+            await workflow.DeleteAsync(id);
             await LoadAsync();
             Status = "Packing List deleted.";
         }

@@ -77,6 +77,7 @@ public partial class App : Application
         services.AddScoped<QuotationPolicy>(sp => sp.GetRequiredService<AppSettingsService>().GetQuotationPolicy());
         services.AddScoped<InvoicePolicy>(sp => sp.GetRequiredService<AppSettingsService>().GetInvoicePolicy());
         services.AddScoped<ContractPolicy>(sp => sp.GetRequiredService<AppSettingsService>().GetContractPolicy());
+        services.AddScoped<PackingListPolicy>(sp => sp.GetRequiredService<AppSettingsService>().GetPackingListPolicy());
 
         Services = services.BuildServiceProvider();
         using var scope = Services.CreateScope();

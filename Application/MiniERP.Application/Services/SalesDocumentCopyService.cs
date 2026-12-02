@@ -9,17 +9,19 @@ public sealed class SalesDocumentCopyService : ISalesDocumentCopyService
     private readonly IContractService _contracts;
     private readonly InvoicePolicy _invoicePolicy;
     private readonly ContractPolicy _contractPolicy;
+    private readonly PackingListPolicy _packingListPolicy;
 
     public SalesDocumentCopyService(
         IQuotationService quotations,
         IInvoiceService invoices,
-        IContractService contracts, InvoicePolicy? invoicePolicy = null, ContractPolicy? contractPolicy = null)
+        IContractService contracts, InvoicePolicy? invoicePolicy = null, ContractPolicy? contractPolicy = null, PackingListPolicy? packingListPolicy = null)
     {
         _quotations = quotations;
         _invoices = invoices;
         _contracts = contracts;
         _invoicePolicy = invoicePolicy ?? new InvoicePolicy();
         _contractPolicy = contractPolicy ?? new ContractPolicy();
+        _packingListPolicy = packingListPolicy ?? new PackingListPolicy();
     }
 
     public async Task<Invoice> CreateInvoiceFromQuotationAsync(int quotationId, InvoiceType targetType)
@@ -398,8 +400,8 @@ public sealed class SalesDocumentCopyService : ISalesDocumentCopyService
     private string NewInvoiceNumber(InvoiceType type)
         => InvoiceRules.NewNumber(type, DateTime.Now, _invoicePolicy);
 
-    private static string NewPackingListNumber()
-        => $"PL-{DateTime.Now:yyyyMMdd-HHmmssfff}";
+    private string NewPackingListNumber()
+        => PackingListRules.NewNumber(DateTime.Now, _packingListPolicy);
 
     private string NewContractNumber()
         => ContractRules.NewNumber(DateTime.Now, _contractPolicy);

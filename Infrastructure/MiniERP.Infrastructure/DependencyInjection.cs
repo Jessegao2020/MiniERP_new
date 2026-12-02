@@ -42,6 +42,8 @@ namespace MiniERP.Infrastructure
             services.AddSingleton(new InvoicePolicy());
             services.AddScoped<IInvoiceWorkflow, InvoiceWorkflow>();
             services.AddScoped<IPackingListService, PackingListService>();
+            services.AddSingleton(new PackingListPolicy());
+            services.AddScoped<IPackingListWorkflow, PackingListWorkflow>();
             services.AddScoped<IContractService, ContractService>();
             services.AddSingleton(new ContractPolicy());
             services.AddScoped<IContractWorkflow, ContractWorkflow>();
