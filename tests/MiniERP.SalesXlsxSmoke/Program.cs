@@ -84,7 +84,9 @@ static void CheckSales(string title, string number, string expectedText, decimal
         cell.Address.ColumnNumber == 8 && cell.HasFormula && cell.FormulaA1.Contains("ROUND(", StringComparison.OrdinalIgnoreCase)).ToList();
     Check(amountCells.Count == count && amountCells.All(cell => cell.GetValue<decimal>() == 33126.50m), title + " exact line totals");
     var first = amountCells[0];
-    Check(first.Worksheet.Cell(first.Address.RowNumber, 5).GetValue<decimal>() == 33.1265m, title + " full effective unit price");
+    var unitPrice = first.Worksheet.Cell(first.Address.RowNumber, 5);
+    Check(unitPrice.GetValue<decimal>() == 33.1265m, title + " full effective unit price");
+    Check(unitPrice.Style.NumberFormat.Format == "#,##0.00", title + " two-decimal unit price display");
     first.Worksheet.Cell(first.Address.RowNumber, 6).Value = 2000m;
     book.RecalculateAllFormulas();
     Check(totalCell.GetValue<decimal>() == expectedTotal + 33126.50m, title + " recalculates on edit");

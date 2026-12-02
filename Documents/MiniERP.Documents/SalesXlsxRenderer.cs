@@ -262,7 +262,8 @@ internal static class SalesXlsxRenderer
             sheet.Range(mainRow, 7, detailRow, 7).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
             sheet.Range(mainRow, 8, detailRow, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
-            sheet.Cell(mainRow, 5).Style.NumberFormat.Format = "#,##0.00######";
+            // Match the PDF display precision without rounding the stored numeric value.
+            sheet.Cell(mainRow, 5).Style.NumberFormat.Format = "#,##0.00";
             sheet.Cell(mainRow, 5).Style.Alignment.ShrinkToFit = true;
             sheet.Cell(mainRow, 6).Style.NumberFormat.Format = "0.####";
             sheet.Cell(mainRow, 8).Style.NumberFormat.Format = "#,##0.00";

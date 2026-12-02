@@ -14,8 +14,11 @@ they are not pixel-identical copies of their respective PDFs.
 The original price calculation rounded the effective discounted unit price
 before multiplication. The workbook now stores the unrounded effective price
 and calculates ROUND(price * quantity, 2), then sums line amounts, consistent
-with Domain for ordinary supported business values. Up to eight fractional
-digits are displayed; Excel's numeric precision limits still apply. The
+with Domain for ordinary supported business values. Unit prices display two
+fractional digits, matching PDF, while retaining the unrounded numeric value.
+Displayed unit price times quantity can differ from the calculated line amount
+when the effective price has additional fractional digits. Excel's numeric
+precision limits still apply. The
 discount is incorporated into the effective unit price, not a separate editable
 discount input. Existing PDF price display is unchanged.
 
