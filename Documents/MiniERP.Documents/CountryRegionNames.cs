@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace MiniERP.Desktop.Infrastructure;
+namespace MiniERP.Documents;
 
 /// <summary>
 /// Converts the two-letter country/region codes stored by Customer into English

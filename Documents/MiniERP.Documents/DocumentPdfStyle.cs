@@ -1,7 +1,7 @@
 using System.Text;
 using SkiaSharp;
 
-namespace MiniERP.Desktop.Infrastructure;
+namespace MiniERP.Documents;
 
 /// <summary>
 /// Shared print geometry copied from the approved Quotation PDF template.

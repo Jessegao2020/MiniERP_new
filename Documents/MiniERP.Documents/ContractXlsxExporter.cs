@@ -2,7 +2,7 @@ using ClosedXML.Excel;
 using MiniERP.Domain;
 using SkiaSharp;
 
-namespace MiniERP.Desktop.Infrastructure;
+namespace MiniERP.Documents;
 
 public static class ContractXlsxExporter
 {

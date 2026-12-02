@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Xml.Linq;
 using ClosedXML.Excel;
-using MiniERP.Desktop.Infrastructure;
+using MiniERP.Documents;
 using MiniERP.Domain;
 
 // Exercise the exact exporter used by the desktop, without opening a window

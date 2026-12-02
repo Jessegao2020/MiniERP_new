@@ -3,7 +3,7 @@ using System.Xml.Linq;
 using ClosedXML.Excel;
 using MiniERP.Domain;
 
-namespace MiniERP.Desktop.Infrastructure;
+namespace MiniERP.Documents;
 
 /// <summary>
 /// Produces the editable Contract workbook using the PDF-matched workbook layout,

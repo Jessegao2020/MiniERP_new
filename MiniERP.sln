@@ -11,12 +11,18 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiniERP.Infrastructure", "I
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiniERP.Domain", "Domain\MiniERP.Domain\MiniERP.Domain.csproj", "{3FC14D1A-CDE5-4ABE-B606-C91C24D59F04}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiniERP.Documents", "Documents\MiniERP.Documents\MiniERP.Documents.csproj", "{E4FD6D65-731B-4432-A6CA-EF5C34AE13DF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{E4FD6D65-731B-4432-A6CA-EF5C34AE13DF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E4FD6D65-731B-4432-A6CA-EF5C34AE13DF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E4FD6D65-731B-4432-A6CA-EF5C34AE13DF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E4FD6D65-731B-4432-A6CA-EF5C34AE13DF}.Release|Any CPU.Build.0 = Release|Any CPU
 		{34703486-7F8A-461D-8328-96AB71197D35}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{34703486-7F8A-461D-8328-96AB71197D35}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{34703486-7F8A-461D-8328-96AB71197D35}.Release|Any CPU.ActiveCfg = Release|Any CPU

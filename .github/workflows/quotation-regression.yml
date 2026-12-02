@@ -43,6 +43,9 @@ jobs:
       - name: Packing list SQLite integration
         run: dotnet run --project tests/MiniERP.PackingListIntegration -c Release
 
+      - name: Headless PDF renderer smoke
+        run: dotnet run --project tests/MiniERP.DocumentsSmoke -c Release
+
       - name: Avalonia desktop build
         run: dotnet build Desktop/MiniERP.Desktop.Avalonia -c Release
 

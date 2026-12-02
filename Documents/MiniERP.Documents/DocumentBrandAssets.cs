@@ -1,4 +1,4 @@
-namespace MiniERP.Desktop.Infrastructure;
+namespace MiniERP.Documents;
 
 /// <summary>
 /// Shared external-document brand assets. The official logo is kept as the exact

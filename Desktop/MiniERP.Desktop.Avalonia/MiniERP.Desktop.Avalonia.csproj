@@ -29,6 +29,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Application\MiniERP.Application\MiniERP.ApplicationLayer.csproj" />
     <ProjectReference Include="..\..\Infrastructure\MiniERP.Infrastructure\MiniERP.Infrastructure.csproj" />
+    <ProjectReference Include="../../Documents/MiniERP.Documents/MiniERP.Documents.csproj" />
   </ItemGroup>
   
   <ItemGroup>
