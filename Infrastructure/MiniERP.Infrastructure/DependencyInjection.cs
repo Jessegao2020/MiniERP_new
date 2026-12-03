@@ -27,6 +27,7 @@ namespace MiniERP.Infrastructure
             services.AddScoped<IPackingListRepository, PackingListRepository>();
             services.AddScoped<IContractRepository, ContractRepository>();
             services.AddScoped<IUserRepository, UserRepository>();
+            services.AddScoped<ICompanyProfileRepository, CompanyProfileRepository>();
 
             return services;
         }
@@ -49,6 +50,7 @@ namespace MiniERP.Infrastructure
             services.AddScoped<IContractWorkflow, ContractWorkflow>();
             services.AddScoped<ISalesDocumentCopyService, SalesDocumentCopyService>();
             services.AddScoped<IUserService, UserService>();
+            services.AddScoped<ICompanyProfileService, CompanyProfileService>();
 
             return services;
         }

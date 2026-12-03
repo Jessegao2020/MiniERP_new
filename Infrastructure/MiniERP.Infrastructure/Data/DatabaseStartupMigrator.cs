@@ -13,6 +13,37 @@ public static class DatabaseStartupMigrator
 {
     public const string LastLegacyMigration = "20261111030000_UniqueQuotationNumber";
     public const string CleanupMigration = "20261119093000_RemoveLegacyArticles";
+    public const string CompanyProfileMigration = "20261203090000_AddCompanyProfile";
+
+    public static string CompanyProfileBackupPath(string erpPath)
+        => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(erpPath))!, "erp.pre-company-profile.db");
+
+    private static void BackupBeforeCompanyProfile(string erpPath)
+    {
+        var backup = CompanyProfileBackupPath(erpPath);
+        if (File.Exists(backup)) return;
+        var temporary = backup + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var source = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = erpPath, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+            using (var target = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = temporary, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString()))
+            {
+                source.Open();
+                target.Open();
+                source.BackupDatabase(target);
+                using var command = target.CreateCommand();
+                command.CommandText = "PRAGMA integrity_check";
+                if (!string.Equals(command.ExecuteScalar() as string, "ok", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Company profile upgrade backup failed integrity verification.");
+            }
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.Move(temporary, backup);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
 
     public static void Upgrade(
         ApplicationDbContext erp,
@@ -23,6 +54,9 @@ public static class DatabaseStartupMigrator
         CatalogDatabaseBootstrapper.BackupLegacyDatabaseBeforeFirstSplit(erpPath, catalogPath);
 
         var alreadyApplied = erp.Database.GetAppliedMigrations().ToHashSet(StringComparer.Ordinal);
+        if (alreadyApplied.Count > 0 && !alreadyApplied.Contains(CompanyProfileMigration))
+            BackupBeforeCompanyProfile(erpPath);
+
         if (!alreadyApplied.Contains(CleanupMigration) &&
             !alreadyApplied.Contains(LastLegacyMigration))
         {

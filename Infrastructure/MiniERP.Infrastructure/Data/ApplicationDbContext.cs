@@ -22,10 +22,26 @@ namespace MiniERP.Infrastructure.Data
         public DbSet<Contract> Contracts { get; set; }
         public DbSet<ContractItem> ContractItems { get; set; }
         public DbSet<User> Users { get; set; }
+        public DbSet<CompanyProfile> CompanyProfiles { get; set; }
+        public DbSet<CompanyBankAccount> CompanyBankAccounts { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<CompanyProfile>(entity =>
+            {
+                entity.ToTable("CompanyProfiles", table => table.HasCheckConstraint("CK_CompanyProfiles_Singleton", "\"Id\" = 1"));
+                entity.Property(p => p.Id).ValueGeneratedNever();
+                entity.Property(p => p.Revision).IsConcurrencyToken();
+                entity.HasMany(p => p.BankAccounts).WithOne().HasForeignKey(a => a.CompanyProfileId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+            modelBuilder.Entity<CompanyBankAccount>(entity =>
+            {
+                entity.ToTable("CompanyBankAccounts");
+                entity.Property(a => a.Id).ValueGeneratedNever();
+            });
 
             modelBuilder.Entity<Quotation>()
                 .HasIndex(quotation => quotation.QuotationNumber)

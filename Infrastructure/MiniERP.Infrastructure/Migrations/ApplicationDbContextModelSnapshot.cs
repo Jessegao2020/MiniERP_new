@@ -17,6 +17,96 @@ namespace MiniERP.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "8.0.22");
 
+            modelBuilder.Entity("MiniERP.Domain.CompanyProfile", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT");
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("Tagline")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("Street")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("PostalCode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("City")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("Country")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("Website")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("LogoBase64")
+                        .HasColumnType("TEXT");
+                    b.Property<bool>("ShowLogo")
+                        .HasColumnType("INTEGER");
+                    b.Property<bool>("ShowBankOnQuotation")
+                        .HasColumnType("INTEGER");
+                    b.Property<bool>("ShowBankOnProforma")
+                        .HasColumnType("INTEGER");
+                    b.Property<bool>("ShowBankOnInvoice")
+                        .HasColumnType("INTEGER");
+                    b.Property<bool>("ShowBankOnContract")
+                        .HasColumnType("INTEGER");
+                    b.Property<bool>("ShowBankOnPackingList")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+                    b.ToTable("CompanyProfiles", t =>
+                        t.HasCheckConstraint("CK_CompanyProfiles_Singleton", "\"Id\" = 1"));
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.CompanyBankAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+                    b.Property<int>("CompanyProfileId")
+                        .HasColumnType("INTEGER");
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("Beneficiary")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("BankName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("BankAddress")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("AccountNumber")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("SwiftCode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<string>("IntermediaryBank")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+                    b.HasIndex("CompanyProfileId");
+                    b.ToTable("CompanyBankAccounts");
+                });
+
             modelBuilder.Entity("MiniERP.Domain.Contract", b =>
                 {
                     b.Property<int>("Id")
@@ -959,6 +1049,19 @@ namespace MiniERP.Infrastructure.Migrations
             modelBuilder.Entity("MiniERP.Domain.Quotation", b =>
                 {
                     b.Navigation("Items");
+                });
+            modelBuilder.Entity("MiniERP.Domain.CompanyBankAccount", b =>
+                {
+                    b.HasOne("MiniERP.Domain.CompanyProfile", null)
+                        .WithMany("BankAccounts")
+                        .HasForeignKey("CompanyProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.CompanyProfile", b =>
+                {
+                    b.Navigation("BankAccounts");
                 });
 #pragma warning restore 612, 618
         }
