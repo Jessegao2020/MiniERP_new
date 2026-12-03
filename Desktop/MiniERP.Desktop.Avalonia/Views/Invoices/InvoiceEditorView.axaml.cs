@@ -6,6 +6,7 @@ using MiniERP.Desktop.Infrastructure;
 using MiniERP.Desktop.ViewModels.Invoices;
 using MiniERP.Desktop.Views.Quotations;
 using MiniERP.Domain;
+using MiniERP.ApplicationLayer.Invoices;
 using MiniERP.ApplicationLayer.Services;
 
 namespace MiniERP.Desktop.Views.Invoices;
@@ -18,7 +19,7 @@ public partial class InvoiceEditorView : UserControl
     public event EventHandler? Saved;
     public event EventHandler? Deleted;
     public event EventHandler? RequestClose;
-    public event Action<Invoice>? CreateCommercialRequested;
+    public event Func<Invoice, Task>? CreateCommercialRequested;
     public event Action<Invoice>? CreatePackingListRequested;
     public event Action<Invoice>? CreateContractRequested;
 
@@ -34,6 +35,12 @@ public partial class InvoiceEditorView : UserControl
         CreateCommercialButton.IsVisible = type == InvoiceType.Proforma;
         CurrencySelector.ItemsSource = ViewModel.Currencies;
         CurrencySelector.SelectedItem = ViewModel.Currency;
+        CurrencySelector.IsEnabled = !ViewModel.HasLockedBankSelection;
+        ViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(InvoiceEditorViewModel.HasLockedBankSelection))
+                CurrencySelector.IsEnabled = !ViewModel.HasLockedBankSelection && !_currencyChangeInProgress;
+        };
         CurrencySelector.SelectionChanged += CurrencySelector_SelectionChanged;
         InitializePositionEditor();
 
@@ -48,6 +55,7 @@ public partial class InvoiceEditorView : UserControl
                 NormalizePickerButtons();
             }, Avalonia.Threading.DispatcherPriority.Loaded);
             await ViewModel.LoadLookupsAsync();
+            await ViewModel.ReloadBankChoicesAsync();
             _dirtyMonitor.Start();
         };
     }
@@ -65,6 +73,7 @@ public partial class InvoiceEditorView : UserControl
             ViewModel.DueDate,
             ViewModel.CustomerPoDate,
             ViewModel.Currency,
+            BankAccountId = ViewModel.SelectedBankChoice?.AccountId,
             ViewModel.ExchangeRateSnapshot,
             Items = ViewModel.Items.ToArray()
         });
@@ -73,7 +82,7 @@ public partial class InvoiceEditorView : UserControl
 
     private async void CurrencySelector_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_currencyChangeInProgress || DataContext is not InvoiceEditorViewModel vm ||
+        if (_currencyChangeInProgress || DataContext is not InvoiceEditorViewModel vm || vm.HasLockedBankSelection ||
             CurrencySelector.SelectedItem is not string target || target == vm.Currency) return;
         _currencyChangeInProgress = true;
         try
@@ -106,13 +115,14 @@ public partial class InvoiceEditorView : UserControl
             }
             if (plan is null) return;
             vm.ApplyCurrencyConversion(plan);
+            await vm.ReloadBankChoicesAsync(resetSelection: true);
             if (_editingPosition is not null) LoadPositionEditor(_editingPosition);
         }
         catch (Exception ex) { vm.SetStatusMessage($"Currency change failed: {ex.Message}"); }
         finally
         {
             CurrencySelector.SelectedItem = vm.Currency;
-            CurrencySelector.IsEnabled = true;
+            CurrencySelector.IsEnabled = !vm.HasLockedBankSelection;
             _currencyChangeInProgress = false;
         }
     }
@@ -204,7 +214,7 @@ public partial class InvoiceEditorView : UserControl
         if (!EnsurePositionEditorCommitted()) return;
         if (!ViewModel.TryPrepareForExport()) return;
         // Like Quotation: never export a document that has not been persisted.
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         var topLevel = TopLevel.GetTopLevel(this);
@@ -234,7 +244,7 @@ public partial class InvoiceEditorView : UserControl
         if (!EnsurePositionEditorCommitted()) return;
         if (!ViewModel.TryPrepareForExport()) return;
         // Like Quotation: never export a document that has not been persisted.
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         var topLevel = TopLevel.GetTopLevel(this);
@@ -259,20 +269,34 @@ public partial class InvoiceEditorView : UserControl
         catch (Exception ex) { ViewModel.SetStatusMessage($"XLSX export failed: {ex.Message}"); }
     }
 
+    private bool _openingCommercialDraft;
+
     private async void CreateCommercial_Click(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel.Invoice.Type != InvoiceType.Proforma) return;
+        if (ViewModel.Invoice.Type != InvoiceType.Proforma || _openingCommercialDraft) return;
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync()) return;
-        _dirtyMonitor.MarkClean();
-        Saved?.Invoke(this, EventArgs.Empty);
-        CreateCommercialRequested?.Invoke(ViewModel.Invoice);
+        _openingCommercialDraft = true;
+        CreateCommercialButton.IsEnabled = false;
+        try
+        {
+            if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
+            _dirtyMonitor.MarkClean();
+            Saved?.Invoke(this, EventArgs.Empty);
+            if (CreateCommercialRequested is { } create)
+                await create(ViewModel.Invoice);
+        }
+        catch (Exception ex) { ViewModel.SetStatusMessage($"Could not open commercial invoice draft: {ex.Message}"); }
+        finally
+        {
+            _openingCommercialDraft = false;
+            CreateCommercialButton.IsEnabled = true;
+        }
     }
 
     private async void CreatePackingList_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         CreatePackingListRequested?.Invoke(ViewModel.Invoice);
@@ -281,16 +305,29 @@ public partial class InvoiceEditorView : UserControl
     private async void CreateContract_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         CreateContractRequested?.Invoke(ViewModel.Invoice);
     }
 
+    private Task<bool> ConfirmBankChangeAsync(InvoiceBankSelection comparison)
+    {
+        var sameSummary = string.Equals(comparison.SourcePaymentDisplay,
+            comparison.TargetPaymentDisplay, StringComparison.Ordinal);
+        return ConfirmationDialog.ShowAsync(this, "Confirm payment destination",
+            $"This commercial invoice will carry different payment information from its source PI.\n\n" +
+            $"Source PI: {comparison.SourcePaymentDisplay}\n" +
+            $"Commercial invoice: {comparison.TargetPaymentDisplay}\n\n" +
+            (sameSummary ? "The summaries look alike, but the stored details differ. Cancel and verify them if you are unsure.\n\n" : "") +
+            "Save the commercial invoice with this payment information?",
+            "Save", "Cancel", width: 520, height: sameSummary ? 315 : 255);
+    }
+
     private async void Save_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
     }

@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MiniERP.ApplicationLayer.Interfaces;
+using MiniERP.ApplicationLayer.Invoices;
+using MiniERP.ApplicationLayer.Services;
 using MiniERP.Domain;
 using MiniERP.Infrastructure.Data;
 
@@ -24,10 +26,38 @@ public sealed class InvoiceRepository : Repository<Invoice>, IInvoiceRepository
     public async Task<IEnumerable<Invoice>> GetByCustomerIdAsync(int customerId)
         => await Query().Where(i => i.CustomerId == customerId).OrderByDescending(i => i.InvoiceDate).ToListAsync();
 
+    public Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
+        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation)
+        => new CompanySnapshotStore(_context).GetInvoiceBankSelectionAsync(type, currency, sourceProformaId,
+            selectedAccountId, bankInformation);
+
+    public override Task<Invoice> AddAsync(Invoice entity) => AddWithBankSelectionAsync(entity, null, null);
+
+    public async Task<Invoice> AddWithBankSelectionAsync(Invoice invoice, Guid? selectedBankAccountId, string? bankConfirmationToken)
+    {
+        if (invoice.Id != 0) throw new InvalidOperationException("Bank selection is only available before the first save.");
+        // SQLite's transaction covers the source/profile re-read, the selected snapshot,
+        // the logo asset, and the document write. A concurrent settings change cannot
+        // replace the destination after confirmation but before the save.
+        await using var transaction = _context.Database.CurrentTransaction is null
+            ? await _context.Database.BeginTransactionAsync() : null;
+        await new CompanySnapshotStore(_context).CaptureInvoiceAsync(invoice, selectedBankAccountId, bankConfirmationToken);
+        await _dbSet.AddAsync(invoice);
+        await _context.SaveChangesAsync();
+        if (transaction is not null) await transaction.CommitAsync();
+        return invoice;
+    }
+
     public override async Task UpdateAsync(Invoice invoice)
     {
         var existing = await _dbSet.Include(i => i.Items).FirstOrDefaultAsync(i => i.Id == invoice.Id)
             ?? throw new InvalidOperationException($"Invoice {invoice.Id} no longer exists.");
+
+        if (existing.CompanySnapshotJson is { } snapshotJson &&
+            CompanySnapshotRules.Parse(snapshotJson).InvoiceBankSelectionExplicit &&
+            !string.Equals(existing.BankInformation?.Trim(), invoice.BankInformation?.Trim(), StringComparison.Ordinal) &&
+            (!string.IsNullOrWhiteSpace(existing.BankInformation) || !string.IsNullOrWhiteSpace(invoice.BankInformation)))
+            throw new InvalidOperationException("Bank Information is locked after the first save of an invoice with a selected bank account.");
 
         if (existing.Currency != invoice.Currency &&
             await new DocumentCurrencyGuard(_context).HasDownstreamAsync(

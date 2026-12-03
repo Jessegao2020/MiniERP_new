@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
+using MiniERP.ApplicationLayer.Invoices;
 using MiniERP.ApplicationLayer.Services;
 using MiniERP.Desktop.Infrastructure;
 using MiniERP.Domain;
@@ -22,9 +23,60 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
     private string _currency;
     private decimal _exchangeRateSnapshot;
     private string _status = string.Empty;
+    private InvoiceBankChoice? _selectedBankChoice;
+    private int _bankOptionsRequest;
+    private bool _bankOptionsReady;
+    private bool _showsConfiguredBank = true;
+    private bool _saving;
+
+    public sealed record InvoiceBankChoice(Guid? AccountId, string Display)
+    {
+        public override string ToString() => Display;
+    }
+
+    public ObservableCollection<InvoiceBankChoice> BankChoices { get; } = new();
+    public bool CanChooseBankAccount => IsNew && BankChoices.Count > 0;
+    public InvoiceBankChoice? SelectedBankChoice
+    {
+        get => _selectedBankChoice;
+        set
+        {
+            if (_selectedBankChoice == value) return;
+            _selectedBankChoice = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(BankSelectionNotice));
+        }
+    }
+
+    public string? BankInformation
+    {
+        get => Invoice.BankInformation;
+        set
+        {
+            if (HasLockedBankSelection || Invoice.BankInformation == value) return;
+            Invoice.BankInformation = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(BankSelectionNotice));
+        }
+    }
+
+    public string BankSelectionNotice
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(BankInformation))
+                return SelectedBankChoice?.AccountId is not null
+                    ? "Clear the manual bank information on the Text tab, or choose Automatic."
+                    : "The manual bank information on the Text tab replaces the configured bank account in the export.";
+            if (!_showsConfiguredBank)
+                return "Company settings hide the configured bank account on this document's exports.";
+            return "Only active accounts in the document currency are shown. The selection is stored when first saved.";
+        }
+    }
 
     public Invoice Invoice { get; }
     public bool IsNew { get; private set; }
+    public bool HasLockedBankSelection { get; private set; }
     public ObservableCollection<Customer> Customers { get; } = new();
     public ObservableCollection<CustomerContact> CustomerContacts { get; } = new();
     public ObservableCollection<User> Users { get; } = new();
@@ -131,6 +183,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
     {
         _settings = settings;
         IsNew = source is null || source.Id == 0;
+        HasLockedBankSelection = !IsNew && HasExplicitBankSnapshot(source?.CompanySnapshotJson);
         var policy = settings.GetInvoicePolicy();
         var currentRate = policy.CnyPerUsd ?? 0m;
         Invoice = source is null
@@ -149,6 +202,17 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
 
         foreach (var item in Invoice.Items.OrderBy(item => item.SortOrder).ThenBy(item => item.Id))
             AddRow(new InvoiceItemRowViewModel(item));
+    }
+
+    private static bool HasExplicitBankSnapshot(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try { return CompanySnapshotRules.Parse(json).InvoiceBankSelectionExplicit; }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            // Do not let the operator edit payment fields when the saved snapshot is unreadable.
+            return true;
+        }
     }
 
     public async Task LoadLookupsAsync()
@@ -186,6 +250,52 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         }
         catch (Exception ex) { Status = $"Load failed: {ex.Message}"; }
     }
+
+    public async Task ReloadBankChoicesAsync(bool resetSelection = false)
+    {
+        if (!IsNew) return;
+        var request = ++_bankOptionsRequest;
+        var currency = Currency;
+        var previousId = resetSelection ? null : SelectedBankChoice?.AccountId;
+        _bankOptionsReady = false;
+        BankChoices.Clear();
+        SelectedBankChoice = null;
+        OnPropertyChanged(nameof(CanChooseBankAccount));
+        try
+        {
+            using var scope = App.Services.CreateScope();
+            var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
+            var selection = await workflow.GetBankSelectionAsync(Invoice.Type, currency);
+            if (request != _bankOptionsRequest || !IsNew || currency != Currency) return;
+
+            _showsConfiguredBank = selection.ShowsConfiguredBank;
+            var defaultOption = selection.Options.FirstOrDefault(option => option.IsDefault);
+            BankChoices.Add(new InvoiceBankChoice(null, !selection.ShowsConfiguredBank
+                ? "Automatic: configured bank hidden"
+                : defaultOption is null
+                    ? "Automatic: no default account"
+                    : $"Automatic: {BankChoiceCaption(defaultOption.Label, defaultOption.BankName, defaultOption.MaskedAccountNumber)}"));
+            if (selection.ShowsConfiguredBank)
+                foreach (var option in selection.Options)
+                    BankChoices.Add(new InvoiceBankChoice(option.AccountId,
+                        BankChoiceCaption(option.Label, option.BankName, option.MaskedAccountNumber)));
+
+            SelectedBankChoice = BankChoices.FirstOrDefault(choice => choice.AccountId == previousId);
+            _bankOptionsReady = true;
+            OnPropertyChanged(nameof(CanChooseBankAccount));
+            OnPropertyChanged(nameof(BankSelectionNotice));
+            if (SelectedBankChoice is null)
+                Status = "The previously selected account is no longer available. Choose an available account before saving.";
+        }
+        catch (Exception)
+        {
+            if (request == _bankOptionsRequest && IsNew)
+                Status = "Could not load eligible bank accounts. Reopen this document and try again.";
+        }
+    }
+
+    private static string BankChoiceCaption(string label, string bank, string maskedAccountNumber)
+        => $"{label} ({bank}, {maskedAccountNumber})";
 
     public void AddSelectedArticle()
     {
@@ -226,16 +336,54 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
 
     public bool TryPrepareForExport() => TryPrepareDocument(requireItems: true);
 
-    public async Task<bool> SaveAsync()
+    public async Task<bool> SaveAsync(Func<InvoiceBankSelection, Task<bool>> confirmBankChange)
     {
+        if (_saving) return false;
+        if (IsNew && (!_bankOptionsReady || SelectedBankChoice is null))
+        {
+            Status = "Choose a bank account or Automatic before saving.";
+            return false;
+        }
+        if (IsNew && SelectedBankChoice?.AccountId is not null && !string.IsNullOrWhiteSpace(BankInformation))
+        {
+            Status = "Clear the manual bank information on the Text tab, or choose Automatic.";
+            return false;
+        }
         if (!TryPrepareDocument(requireItems: false)) return false;
+        _saving = true;
         try
         {
             using var scope = App.Services.CreateScope();
             var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
-            var error = await workflow.SavePreparedAsync(Invoice, IsNew, SelectedCustomerContact?.Id);
+            var selectedBankId = IsNew ? SelectedBankChoice?.AccountId : null;
+            string? bankConfirmationToken = null;
+            if (IsNew && Invoice.Type == InvoiceType.Commercial &&
+                Invoice.SourceDocumentType == DocumentSourceType.ProformaInvoice &&
+                Invoice.SourceDocumentId is > 0)
+            {
+                var comparison = await workflow.GetBankSelectionAsync(Invoice.Type, Currency,
+                    Invoice.SourceDocumentId, selectedBankId, Invoice.BankInformation);
+                if (comparison.RequiresConfirmation)
+                {
+                    if (!await confirmBankChange(comparison))
+                    {
+                        Status = "Save cancelled. No commercial invoice was created.";
+                        return false;
+                    }
+                    bankConfirmationToken = comparison.ConfirmationToken;
+                }
+            }
+            var error = await workflow.SavePreparedAsync(Invoice, IsNew, SelectedCustomerContact?.Id,
+                selectedBankId, bankConfirmationToken);
             if (error is not null) { Status = error; return false; }
+            if (IsNew && selectedBankId is not null)
+            {
+                HasLockedBankSelection = true;
+                OnPropertyChanged(nameof(HasLockedBankSelection));
+            }
             IsNew = false;
+            OnPropertyChanged(nameof(IsNew));
+            OnPropertyChanged(nameof(CanChooseBankAccount));
             var savedItems = Invoice.Items.OrderBy(item => item.SortOrder).ToList();
             for (var index = 0; index < Items.Count; index++)
                 Items[index].AcceptSavedIdentity(savedItems[index].Id);
@@ -243,6 +391,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
             return true;
         }
         catch (Exception ex) { Status = $"Save failed: {ex.Message}"; return false; }
+        finally { _saving = false; }
     }
 
     public async Task<bool> DeleteAsync()

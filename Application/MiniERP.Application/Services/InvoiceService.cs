@@ -1,5 +1,6 @@
 using MiniERP.ApplicationLayer.Interfaces;
 using MiniERP.Domain;
+using MiniERP.ApplicationLayer.Invoices;
 
 namespace MiniERP.ApplicationLayer.Services;
 
@@ -14,7 +15,11 @@ public sealed class InvoiceService : IInvoiceService
     public Task<IEnumerable<Invoice>> GetInvoicesByTypeAsync(InvoiceType type) => _repository.GetByTypeAsync(type);
     public Task<Invoice?> GetInvoiceByIdAsync(int id) => _repository.GetByIdAsync(id);
     public Task<Invoice?> GetInvoiceByNumberAsync(string invoiceNumber) => _repository.GetByNumberAsync(invoiceNumber);
-    public async Task CreateInvoiceAsync(Invoice invoice) => await _repository.AddAsync(invoice);
+    public Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
+        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation)
+        => _repository.GetBankSelectionAsync(type, currency, sourceProformaId, selectedAccountId, bankInformation);
+    public async Task CreateInvoiceAsync(Invoice invoice, Guid? selectedBankAccountId = null, string? bankConfirmationToken = null)
+        => await _repository.AddWithBankSelectionAsync(invoice, selectedBankAccountId, bankConfirmationToken);
     public Task UpdateInvoiceAsync(Invoice invoice) => _repository.UpdateAsync(invoice);
     public Task DeleteInvoiceAsync(int id) => _repository.DeleteAsync(id);
 }

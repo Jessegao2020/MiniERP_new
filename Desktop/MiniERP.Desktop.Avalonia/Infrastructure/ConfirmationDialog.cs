@@ -14,7 +14,9 @@ internal static class ConfirmationDialog
         string title,
         string message,
         string confirmText,
-        string cancelText)
+        string cancelText,
+        double width = 420,
+        double height = 170)
     {
         var ownerWindow = TopLevel.GetTopLevel(owner) as Window;
         if (ownerWindow is null)
@@ -23,8 +25,8 @@ internal static class ConfirmationDialog
         var dialog = new Window
         {
             Title = title,
-            Width = 420,
-            Height = 170,
+            Width = width,
+            Height = height,
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };

@@ -10,7 +10,7 @@ public sealed class InvoiceWorkspaceView : UserControl
     private InvoiceEditorView? _editorView;
     private bool _deleted;
 
-    public event Action<Invoice>? CreateCommercialRequested;
+    public event Func<Invoice, Task>? CreateCommercialRequested;
     public event Action<Invoice>? CreatePackingListRequested;
     public event Action<Invoice>? CreateContractRequested;
 
@@ -32,7 +32,7 @@ public sealed class InvoiceWorkspaceView : UserControl
         var editor = new InvoiceEditorView(invoice, _type);
         editor.Deleted += (_, _) => _deleted = true;
         editor.RequestClose += Editor_RequestClose;
-        editor.CreateCommercialRequested += source => CreateCommercialRequested?.Invoke(source);
+        editor.CreateCommercialRequested += source => CreateCommercialRequested?.Invoke(source) ?? Task.CompletedTask;
         editor.CreatePackingListRequested += source => CreatePackingListRequested?.Invoke(source);
         editor.CreateContractRequested += source => CreateContractRequested?.Invoke(source);
         _editorView = editor;

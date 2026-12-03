@@ -147,6 +147,16 @@
                     <TextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Text="Rate Snapshot" />
                     <TextBox Grid.Row="2" Grid.Column="3" IsReadOnly="True" Text="{Binding ExchangeRateDisplay}" />
 </Grid>
+<TextBlock IsVisible="{Binding HasLockedBankSelection}" Opacity="0.7" TextWrapping="Wrap"
+           Text="This document's selected bank account and currency are locked. Create a new document to use a different payment destination." />
+<Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="5" IsVisible="{Binding IsNew}">
+                    <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Text="Bank Account" />
+                    <ComboBox Grid.Row="0" Grid.Column="1" MinWidth="320" MaxWidth="680" HorizontalAlignment="Left"
+                              ItemsSource="{Binding BankChoices}" SelectedItem="{Binding SelectedBankChoice, Mode=TwoWay}"
+                              IsEnabled="{Binding CanChooseBankAccount}" PlaceholderText="Choose a bank account" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Opacity="0.7" TextWrapping="Wrap"
+                               Text="{Binding BankSelectionNotice}" />
+</Grid>
                         </StackPanel>
                     </ScrollViewer>
                 </Border>
@@ -157,7 +167,13 @@
                         <StackPanel Margin="22,20" Spacing="14" MinWidth="780" HorizontalAlignment="Left">
                             <TextBlock FontSize="17" FontWeight="SemiBold" Text="Text" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <StackPanel Grid.Column="0" Spacing="5"><TextBlock Text="Bank Information" /><TextBox MinHeight="86" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Invoice.BankInformation, Mode=TwoWay}" /></StackPanel>
+                    <StackPanel Grid.Column="0" Spacing="5">
+                        <TextBlock Text="Bank Information" />
+                        <TextBox MinHeight="86" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding BankInformation, Mode=TwoWay}"
+                                 IsReadOnly="{Binding HasLockedBankSelection}" />
+                        <TextBlock IsVisible="{Binding IsNew}" Opacity="0.7" TextWrapping="Wrap"
+                                   Text="If using a chosen bank account from Price / Terms, leave manual bank information blank." />
+                    </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="5"><TextBlock Text="Remarks" /><TextBox MinHeight="86" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Invoice.Remarks, Mode=TwoWay}" /></StackPanel>
                 </Grid>
                         </StackPanel>

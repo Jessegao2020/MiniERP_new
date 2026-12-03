@@ -1,0 +1,221 @@
+using System.Text.RegularExpressions;
+using ClosedXML.Excel;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MiniERP.ApplicationLayer.Services;
+using MiniERP.Documents;
+using MiniERP.Domain;
+using MiniERP.Infrastructure;
+using MiniERP.Infrastructure.Data;
+using UglyToad.PdfPig;
+
+if (args.Length is not (0 or 1))
+    throw new ArgumentException("Supply zero arguments or one synthetic sample output directory.");
+
+var folder = Path.Combine(Path.GetTempPath(), "minierp-bank-integration-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(folder);
+try
+{
+    var services = new ServiceCollection();
+    services.AddInfrastructure(Connection("erp.db"), Connection("catalog.db"));
+    services.AddApplication();
+    services.AddSingleton(new InvoicePolicy { ProformaPrefix = "PI", CommercialPrefix = "INV", CnyPerUsd = 7m });
+    using var provider = services.BuildServiceProvider();
+    int customerId, userId;
+    using (var scope = provider.CreateScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await db.Database.EnsureCreatedAsync();
+        await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database.EnsureCreatedAsync();
+        var customer = new Customer { Name = "Example Buyer" };
+        var user = new User { Name = "Example Seller", Code = 9 };
+        db.AddRange(customer, user);
+        await db.SaveChangesAsync();
+        (customerId, userId) = (customer.Id, user.Id);
+    }
+
+    var company = new CompanyProfile { Name = "Example Supplier" };
+    var primary = Account("Standard USD", "USD", "TEST-USD-1001", isDefault: true);
+    var alternate = Account("Alternate USD", "USD", "TEST-USD-2002");
+    var inactive = Account("Retired USD", "USD", "TEST-USD-3003", active: false);
+    var euro = Account("EUR account", "EUR", "TEST-EUR-4004", isDefault: true);
+    company.BankAccounts.AddRange(new[] { primary, alternate, inactive, euro });
+    await With<ICompanyProfileService, bool>(async s => { await s.InitializeAsync(company); return true; });
+    var selection = await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Proforma, "USD"));
+    Check(selection.Options.Select(o => o.AccountId).ToHashSet().SetEquals(new[] { primary.Id, alternate.Id }),
+        "USD picker excludes inactive and foreign-currency accounts");
+    Check(selection.Options.Single(o => o.IsDefault).AccountId == primary.Id &&
+        selection.Options.All(o => !o.MaskedAccountNumber.Contains("TEST-", StringComparison.Ordinal)),
+        "default marked and account numbers masked");
+
+    var automatic = InvoiceDoc("PI-AUTOMATIC", InvoiceType.Proforma);
+    await Save(automatic);
+    Check((await Snapshot(automatic)).Snapshot.Bank?.AccountId == primary.Id, "automatic same-currency default saved");
+    var pi = InvoiceDoc("PI-SYNTHETIC-01", InvoiceType.Proforma);
+    await Save(pi, alternate.Id);
+    Check((await Snapshot(pi)).Snapshot.Bank?.AccountNumber == alternate.AccountNumber,
+        "new PI freezes explicitly selected alternate account");
+    var direct = InvoiceDoc("INV-DIRECT", InvoiceType.Commercial);
+    await Save(direct, alternate.Id);
+    Check((await Snapshot(direct)).Snapshot.Bank?.AccountId == alternate.Id, "new commercial invoice supports explicit selection");
+    await Rejected(() => Save(InvoiceDoc("PI-INACTIVE", InvoiceType.Proforma), inactive.Id), "inactive account");
+    await Rejected(() => Save(InvoiceDoc("PI-EUR", InvoiceType.Proforma), euro.Id), "wrong currency account");
+    await Rejected(() => Save(InvoiceDoc("PI-UNKNOWN", InvoiceType.Proforma), Guid.NewGuid()), "unknown account");
+    var conflict = InvoiceDoc("PI-CONFLICT", InvoiceType.Proforma);
+    conflict.BankInformation = "Manual Payment Text";
+    await Rejected(() => Save(conflict, alternate.Id), "manual payment text combined with explicit structured account");
+    var manualPi = InvoiceDoc("PI-MANUAL", InvoiceType.Proforma);
+    manualPi.BankInformation = "Synthetic Manual Payment Text";
+    await Save(manualPi);
+    var manualContext = SavedDocumentRender.From(await Snapshot(manualPi), manualPi.BankInformation);
+    Check(manualContext.Context.Bank is null && manualContext.Warning is not null,
+        "manual-only saved PI suppresses the structured footer");
+    var sameManual = await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Commercial, "USD", manualPi.Id,
+        bankInformation: manualPi.BankInformation));
+    Check(!sameManual.RequiresConfirmation && sameManual.UsesManualBankInformation,
+        "preserving identical existing manual instructions does not require another confirmation");
+    var manualToStructured = await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Commercial, "USD",
+        manualPi.Id, alternate.Id));
+    Check(manualToStructured.RequiresConfirmation && !manualToStructured.UsesManualBankInformation,
+        "clearing copied text for a configured account requires confirmation");
+    var cny = InvoiceDoc("PI-CNY", InvoiceType.Proforma, "CNY");
+    await Save(cny);
+    Check((await Snapshot(cny)).Snapshot.Bank is null, "no CNY account means no cross-currency fallback");
+
+    var convertedPreview = await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Commercial, "USD", pi.Id));
+    Check(convertedPreview.RequiresConfirmation && !string.IsNullOrWhiteSpace(convertedPreview.ConfirmationToken),
+        "conversion from alternate PI to current default requires confirmation");
+    Check(!convertedPreview.SourcePaymentDisplay.Contains(alternate.AccountNumber, StringComparison.Ordinal) &&
+          !convertedPreview.TargetPaymentDisplay.Contains(primary.AccountNumber, StringComparison.Ordinal),
+        "confirmation does not disclose full numbers");
+    var badBeneficiary = Account("Unrepresentable USD", "USD", "TEST-USD-6006");
+    badBeneficiary.Beneficiary = "Different Beneficiary";
+    await EditProfile(profile => profile.BankAccounts.Add(badBeneficiary));
+    await Rejected(() => Save(InvoiceDoc("PI-BENEFICIARY", InvoiceType.Proforma), badBeneficiary.Id),
+        "beneficiary unsupported by existing footer");
+    await EditProfile(profile => profile.ShowBankOnInvoice = false);
+    await Rejected(() => Save(InvoiceDoc("INV-HIDDEN", InvoiceType.Commercial), alternate.Id), "explicit account with hidden invoice footer");
+    await EditProfile(profile => profile.ShowBankOnInvoice = true);
+    var historyCount = (await Workflow(w => w.GetHistoryAsync(customerId, InvoiceType.Commercial))).Count;
+    await Rejected(async () => { await Workflow(w => w.ConvertAsync(DocumentSourceType.ProformaInvoice, pi.Id, InvoiceType.Commercial)); },
+        "unconfirmed conversion");
+    Check((await Workflow(w => w.GetHistoryAsync(customerId, InvoiceType.Commercial))).Count == historyCount,
+        "preview and cancelled/unconfirmed conversion create no commercial invoice");
+
+    var sameDestination = await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Commercial, "USD", pi.Id, alternate.Id));
+    Check(!sameDestination.RequiresConfirmation, "choosing the same saved destination does not trigger a false mismatch");
+    await EditProfile(profile => profile.BankAccounts.Single(a => a.Id == primary.Id).AccountNumber = "TEST-USD-1551");
+    await Rejected(async () => { await Workflow(w => w.ConvertAsync(DocumentSourceType.ProformaInvoice, pi.Id,
+        InvoiceType.Commercial, bankConfirmationToken: convertedPreview.ConfirmationToken)); }, "stale confirmation");
+    Check((await Workflow(w => w.GetHistoryAsync(customerId, InvoiceType.Commercial))).Count == historyCount,
+        "stale confirmation creates no commercial invoice");
+    var refreshed = await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Commercial, "USD", pi.Id));
+    var commercial = await Workflow(w => w.ConvertAsync(DocumentSourceType.ProformaInvoice, pi.Id,
+        InvoiceType.Commercial, bankConfirmationToken: refreshed.ConfirmationToken));
+    var converted = (await With<IInvoiceService, Invoice?>(s => s.GetInvoiceByIdAsync(commercial.Summary.Id)))!;
+    Check(converted.SourceDocumentId == pi.Id &&
+        (await Snapshot(converted)).Snapshot.Bank?.AccountNumber == "TEST-USD-1551", "confirmed conversion freezes the reviewed destination");
+
+    await EditProfile(profile =>
+    {
+        var retired = profile.BankAccounts.Single(a => a.Id == alternate.Id);
+        retired.IsActive = false;
+    });
+    await Rejected(async () => { var error = await Workflow(w => w.SavePreparedAsync(pi, false,
+        selectedBankAccountId: primary.Id)); if (error is not null) throw new InvalidOperationException(error); },
+        "explicit swap on saved document");
+    var editableCopy = (await With<IInvoiceService, Invoice?>(s => s.GetInvoiceByIdAsync(pi.Id)))!;
+    editableCopy.BankInformation = "Another payment instruction";
+    await Rejected(async () => { var error = await Workflow(w => w.SavePreparedAsync(editableCopy, false));
+        if (error is not null) throw new InvalidOperationException(error); }, "free-text override after choosing and saving structured account");
+    var crossCurrency = (await With<IInvoiceService, Invoice?>(s => s.GetInvoiceByIdAsync(direct.Id)))!;
+    crossCurrency.Currency = "CNY";
+    foreach (var line in crossCurrency.Items) line.Currency = "CNY";
+    await Rejected(async () => { var error = await Workflow(w => w.SavePreparedAsync(crossCurrency, false));
+        if (error is not null) throw new InvalidOperationException(error); }, "currency change would replace saved explicit account");
+    Check((await Snapshot(pi)).Snapshot.Bank?.AccountNumber == alternate.AccountNumber &&
+          (await Snapshot(automatic)).Snapshot.Bank?.AccountNumber == primary.AccountNumber,
+        "retirement and edits to defaults never rewrite earlier snapshots");
+
+    var syntheticOutput = args.SingleOrDefault();
+    CheckExports(pi, await Snapshot(pi), alternate.AccountNumber, "TEST-USD-1551", "PI-SYNTHETIC-01");
+    CheckExports(converted, await Snapshot(converted), "TEST-USD-1551", alternate.AccountNumber, "INV-CONVERTED-SYNTHETIC");
+    var legacy = SavedDocumentRender.From(await Snapshot(pi), "Previously entered manual payment text");
+    Check(legacy.Context.Bank is null && legacy.Warning is not null, "manual payment override never emits a second structured footer");
+    Console.WriteLine("PASS: invoice bank selection, conversion confirmation, and snapshot exports");
+
+    void CheckExports(Invoice document, CompanySnapshotRenderData data, string expected, string excluded, string name)
+    {
+        var context = SavedDocumentRender.From(data, document.BankInformation).Context;
+        using var pdf = new MemoryStream();
+        using var xlsx = new MemoryStream();
+        SalesDocumentPdfExporter.ExportInvoice(document, context, pdf);
+        SalesDocumentXlsxExporter.ExportInvoice(document, context, xlsx);
+        using var parsed = PdfDocument.Open(pdf.ToArray());
+        var text = Regex.Replace(string.Concat(parsed.GetPages().SelectMany(p => p.Letters).Select(l => l.Value)), @"\s+", "");
+        Check(text.Contains(expected, StringComparison.Ordinal) && !text.Contains(excluded, StringComparison.Ordinal),
+            name + " PDF contains only saved destination");
+        xlsx.Position = 0;
+        using var workbook = new XLWorkbook(xlsx);
+        var values = workbook.Worksheets.SelectMany(sheet => sheet.CellsUsed()).Where(cell => !cell.HasFormula)
+            .Select(cell => cell.GetString()).ToArray();
+        Check(values.Count(value => value == expected) == 1 && !values.Any(value => value.Contains(excluded, StringComparison.Ordinal)),
+            name + " XLSX contains only saved destination");
+        if (syntheticOutput is null) return;
+        Directory.CreateDirectory(syntheticOutput);
+        File.WriteAllBytes(Path.Combine(syntheticOutput, name + ".pdf"), pdf.ToArray());
+        File.WriteAllBytes(Path.Combine(syntheticOutput, name + ".xlsx"), xlsx.ToArray());
+    }
+
+    CompanyBankAccount Account(string label, string currency, string number, bool active = true, bool isDefault = false)
+        => new() { Label = label, Currency = currency, Beneficiary = company.Name, AccountNumber = number,
+            BankName = "Example Bank", BankAddress = "1 Sample Street", SwiftCode = "TESTBANK",
+            IsActive = active, IsDefault = isDefault };
+
+    Invoice InvoiceDoc(string number, InvoiceType type, string currency = "USD")
+    {
+        var invoice = new Invoice { InvoiceNumber = number, InvoiceDate = new DateTime(2026, 1, 2),
+            Currency = currency, ExchangeRate = 7m, Type = type, CustomerId = customerId, UserId = userId,
+            CustomerNameSnapshot = "Example Buyer" };
+        invoice.Items.Add(new InvoiceItem { ArticleName = "Sample goods", Quantity = 1m, Unit = "PCS",
+            UnitPrice = 100m, Currency = currency, ExchangeRateSnapshot = 7m });
+        return invoice;
+    }
+
+    Task<CompanySnapshotRenderData> Snapshot(Invoice invoice) => With<ICompanySnapshotReader, CompanySnapshotRenderData>(
+        s => s.GetAsync(invoice.Type == InvoiceType.Proforma ? DocumentSourceType.ProformaInvoice : DocumentSourceType.CommercialInvoice, invoice.Id));
+    Task<T> Workflow<T>(Func<IInvoiceWorkflow, Task<T>> run) => With(run);
+    async Task<T> With<TService, T>(Func<TService, Task<T>> run) where TService : notnull
+    {
+        using var scope = provider.CreateScope();
+        return await run(scope.ServiceProvider.GetRequiredService<TService>());
+    }
+    async Task Save(Invoice invoice, Guid? selected = null)
+    {
+        var error = await Workflow(w => w.SavePreparedAsync(invoice, true, selectedBankAccountId: selected));
+        if (error is not null) throw new InvalidOperationException(error);
+    }
+    Task<bool> EditProfile(Action<CompanyProfile> edit) => With<ICompanyProfileService, bool>(async s =>
+    {
+        var profile = (await s.GetAsync())!;
+        edit(profile);
+        await s.SaveAsync(profile);
+        return true;
+    });
+    string Connection(string name) => new SqliteConnectionStringBuilder
+        { DataSource = Path.Combine(folder, name), Pooling = false, ForeignKeys = true }.ToString();
+}
+finally { Directory.Delete(folder, recursive: true); }
+
+static void Check(bool ok, string label)
+{
+    if (!ok) throw new Exception("FAIL: " + label);
+    Console.WriteLine("PASS: " + label);
+}
+static async Task Rejected(Func<Task> action, string label)
+{
+    try { await action(); }
+    catch (InvalidOperationException) { Console.WriteLine("PASS: rejected " + label); return; }
+    throw new Exception("FAIL: accepted " + label);
+}

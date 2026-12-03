@@ -61,11 +61,17 @@ public sealed class InvoiceWorkflow : IInvoiceWorkflow
         if (!InvoiceRules.TryPrepare(invoice, false, customer, user, contact, invoice.InvoiceDate, invoice.DueDate,
             invoice.CustomerPoDate, invoice.Currency, invoice.ExchangeRate, items, out var error, out _))
             throw new InvalidOperationException(error);
-        ThrowOnError(await SavePreparedAsync(invoice, previous is null, contact?.Id));
+        ThrowOnError(await SavePreparedAsync(invoice, previous is null, contact?.Id,
+            request.SelectedBankAccountId, request.BankConfirmationToken));
         return Detail(invoice);
     }
 
-    public async Task<InvoiceDetailDto> ConvertAsync(DocumentSourceType sourceType, int sourceId, InvoiceType targetType)
+    public Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
+        int? sourceProformaId = null, Guid? selectedAccountId = null, string? bankInformation = null)
+        => _invoices.GetBankSelectionAsync(type, currency, sourceProformaId, selectedAccountId, bankInformation);
+
+    public async Task<InvoiceDetailDto> ConvertAsync(DocumentSourceType sourceType, int sourceId, InvoiceType targetType,
+        Guid? selectedBankAccountId = null, string? bankConfirmationToken = null)
     {
         if (targetType is not (InvoiceType.Proforma or InvoiceType.Commercial))
             throw new InvalidOperationException("Unsupported invoice type.");
@@ -83,15 +89,19 @@ public sealed class InvoiceWorkflow : IInvoiceWorkflow
             _ => throw new InvalidOperationException("Unsupported invoice source type.")
         };
         InvoiceRules.ApplyDraftDefaults(invoice, _policy);
-        ThrowOnError(await SavePreparedAsync(invoice, true));
+        ThrowOnError(await SavePreparedAsync(invoice, true, selectedBankAccountId: selectedBankAccountId,
+            bankConfirmationToken: bankConfirmationToken));
         return Detail(invoice);
     }
 
-    public async Task<string?> SavePreparedAsync(Invoice invoice, bool isNew, int? contactId = null)
+    public async Task<string?> SavePreparedAsync(Invoice invoice, bool isNew, int? contactId = null,
+        Guid? selectedBankAccountId = null, string? bankConfirmationToken = null)
     {
         ArgumentNullException.ThrowIfNull(invoice);
         _policy.Validate();
         if (isNew ? invoice.Id != 0 : invoice.Id <= 0) return "Invoice identity does not match the requested operation.";
+        if (!isNew && (selectedBankAccountId is not null || bankConfirmationToken is not null))
+            return "Bank account selection is only available before the first save.";
         var previous = isNew ? null : await RequireInvoiceAsync(invoice.Id);
         if (invoice.Type is not (InvoiceType.Proforma or InvoiceType.Commercial)) return "Unsupported invoice type.";
         if (previous is not null && invoice.Type != previous.Type) return "Use conversion to change document type.";
@@ -126,7 +136,7 @@ public sealed class InvoiceWorkflow : IInvoiceWorkflow
         invoice.InvoiceNumber = invoice.InvoiceNumber.Trim();
         var same = await _invoices.GetInvoiceByNumberAsync(invoice.InvoiceNumber);
         if (same is not null && (isNew || same.Id != invoice.Id)) return "Document number already exists.";
-        if (isNew) await _invoices.CreateInvoiceAsync(invoice);
+        if (isNew) await _invoices.CreateInvoiceAsync(invoice, selectedBankAccountId, bankConfirmationToken);
         else await _invoices.UpdateInvoiceAsync(invoice);
         return null;
     }

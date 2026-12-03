@@ -12,7 +12,8 @@ public sealed record InvoiceRequest(InvoiceType Type, int CustomerId, int UserId
     IReadOnlyList<InvoiceItemRequest> Items, int? ContactId = null, string? Currency = null,
     string? Number = null, DateTime? Date = null, DateTime? DueDate = null,
     string? DeliveryTerm = null, string? PaymentTerm = null, string? BankInformation = null,
-    string? Remarks = null, string? CustomerPoNumber = null, DateTime? CustomerPoDate = null);
+    string? Remarks = null, string? CustomerPoNumber = null, DateTime? CustomerPoDate = null, Guid? SelectedBankAccountId = null,
+    string? BankConfirmationToken = null);
 
 public sealed record InvoiceItemDto(int Id, int? ArticleId, string Name, string? Description,
     string? Specification, decimal Quantity, string Unit, decimal UnitPrice,

@@ -37,6 +37,9 @@ jobs:
       - name: PI and commercial invoice SQLite integration
         run: dotnet run --project tests/MiniERP.InvoiceIntegration -c Release
 
+      - name: Invoice bank selection and confirmed conversion
+        run: dotnet run --project tests/MiniERP.InvoiceBankIntegration -c Release -- "${{ runner.temp }}/minierp-synthetic-invoice-exports"
+
       - name: Contract SQLite integration
         run: dotnet run --project tests/MiniERP.ContractIntegration -c Release
 

@@ -331,7 +331,15 @@ public partial class MainWindow : Window
         if (invoiceId <= 0) return;
         using var scope = App.Services.CreateScope();
         var copy = scope.ServiceProvider.GetRequiredService<ISalesDocumentCopyService>();
-        OpenInvoiceEditor(await copy.CreateInvoiceFromInvoiceAsync(invoiceId, targetType), targetType);
+        var draft = await copy.CreateInvoiceFromInvoiceAsync(invoiceId, targetType);
+        if (draft.SourceDocumentType == DocumentSourceType.ProformaInvoice && targetType == InvoiceType.Commercial)
+        {
+            // Reuse the existing unsaved-document guard only for this conversion.
+            await OpenHistoryEditorAsync(InvoiceWorkspaceKey(targetType), 0, "commercial invoice draft",
+                () => OpenInvoiceEditor(draft, targetType));
+            return;
+        }
+        OpenInvoiceEditor(draft, targetType);
     }
 
     private async Task CreatePackingListFromInvoiceAsync(int invoiceId)

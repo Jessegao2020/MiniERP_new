@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using MiniERP.ApplicationLayer.Services;
+using MiniERP.ApplicationLayer.Invoices;
 using MiniERP.Domain;
 using MiniERP.Infrastructure.Data;
 
@@ -33,6 +34,43 @@ public sealed class CompanySnapshotStore(ApplicationDbContext db) : ICompanySnap
         var hash = await StoreLogoAsync(profile?.ShowLogo == true ? profile.LogoBase64 : null);
         document.CompanySnapshotJson = CompanySnapshotRules.Serialize(
             CompanySnapshotRules.Capture(profile, kind, currency, hash));
+    }
+
+    public async Task<InvoiceBankSelection> GetInvoiceBankSelectionAsync(InvoiceType type, string currency,
+        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation)
+    {
+        var profile = await ProfileAsync();
+        var source = await GetSourceProformaAsync(sourceProformaId);
+        return InvoiceBankSelectionRules.Resolve(profile, type, currency, source, selectedAccountId, bankInformation).Selection;
+    }
+
+    public async Task CaptureInvoiceAsync(Invoice invoice, Guid? selectedAccountId, string? confirmationToken)
+    {
+        var profile = await ProfileAsync();
+        var source = await GetSourceProformaAsync(invoice.Type == InvoiceType.Commercial &&
+            invoice.SourceDocumentType == DocumentSourceType.ProformaInvoice
+                ? invoice.SourceDocumentId ?? throw new InvalidOperationException("Source PI ID is required.")
+                : null);
+        var (selection, bank) = InvoiceBankSelectionRules.Resolve(profile, invoice.Type, invoice.Currency, source,
+            selectedAccountId, invoice.BankInformation);
+        if (selection.RequiresConfirmation && confirmationToken is null)
+            throw new InvalidOperationException("Confirm the payment destination change from the source PI before saving.");
+        if (!string.Equals(confirmationToken, selection.ConfirmationToken, StringComparison.Ordinal))
+            throw new InvalidOperationException("Bank selection or source PI changed. Review and confirm the current payment destination before saving.");
+
+        var (kind, currency) = await IdentityAsync(invoice);
+        var hash = await StoreLogoAsync(profile?.ShowLogo == true ? profile.LogoBase64 : null);
+        invoice.CompanySnapshotJson = CompanySnapshotRules.Serialize(
+            CompanySnapshotRules.Capture(profile, kind, currency, hash) with
+            { Bank = bank, InvoiceBankSelectionExplicit = selectedAccountId is not null });
+    }
+
+    private async Task<Invoice?> GetSourceProformaAsync(int? sourceProformaId)
+    {
+        if (sourceProformaId is null) return null;
+        return await db.Invoices.AsNoTracking().SingleOrDefaultAsync(i =>
+            i.Id == sourceProformaId.Value && i.Type == InvoiceType.Proforma)
+            ?? throw new InvalidOperationException("Source PI was not found.");
     }
 
     public async Task PreserveOnUpdateAsync(ICompanySnapshotDocument stored, ICompanySnapshotDocument incoming)
