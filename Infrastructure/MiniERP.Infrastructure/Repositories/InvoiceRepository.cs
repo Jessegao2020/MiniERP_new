@@ -35,6 +35,7 @@ public sealed class InvoiceRepository : Repository<Invoice>, IInvoiceRepository
                 invoice.Id))
             throw new InvalidOperationException("Cannot change currency: this invoice has downstream sales documents.");
 
+        await new CompanySnapshotStore(_context).PreserveOnUpdateAsync(existing, invoice);
         CopyHeader(invoice, existing);
         var inserted = SyncItems(invoice, existing);
         await _context.SaveChangesAsync();

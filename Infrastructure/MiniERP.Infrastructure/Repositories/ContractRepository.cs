@@ -30,6 +30,7 @@ public sealed class ContractRepository : Repository<Contract>, IContractReposito
             await new DocumentCurrencyGuard(_context).HasDownstreamAsync(DocumentSourceType.Contract, contract.Id))
             throw new InvalidOperationException("Cannot change currency: this contract has downstream sales documents.");
 
+        await new CompanySnapshotStore(_context).PreserveOnUpdateAsync(existing, contract);
         CopyHeader(contract, existing);
         var inserted = SyncItems(contract, existing);
         await _context.SaveChangesAsync();

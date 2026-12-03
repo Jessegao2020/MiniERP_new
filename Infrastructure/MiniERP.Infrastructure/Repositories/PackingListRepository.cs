@@ -29,6 +29,7 @@ public sealed class PackingListRepository : Repository<PackingList>, IPackingLis
             .FirstOrDefaultAsync(p => p.Id == packingList.Id)
             ?? throw new InvalidOperationException($"Packing list {packingList.Id} no longer exists.");
 
+        await new CompanySnapshotStore(_context).PreserveOnUpdateAsync(existing, packingList);
         CopyHeader(packingList, existing);
         var goods = SyncItems(packingList, existing);
         var packages = SyncPackages(packingList, existing);

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MiniERP.ApplicationLayer.Interfaces;
 using MiniERP.Infrastructure.Data;
+using MiniERP.Domain;
 
 namespace MiniERP.Infrastructure.Repositories
 {
@@ -23,6 +24,8 @@ namespace MiniERP.Infrastructure.Repositories
 
         public virtual async Task<T> AddAsync(T entity)
         {
+            if (entity is ICompanySnapshotDocument document)
+                await new CompanySnapshotStore(_context).CaptureNewAsync(document);
             await _dbSet.AddAsync(entity);
             await _context.SaveChangesAsync();
             return entity;

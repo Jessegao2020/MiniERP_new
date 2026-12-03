@@ -40,6 +40,7 @@ namespace MiniERP.Infrastructure.Repositories
                 await new DocumentCurrencyGuard(_context).HasDownstreamAsync(DocumentSourceType.Quotation, quotation.Id))
                 throw new InvalidOperationException("Cannot change currency: this quotation has downstream sales documents.");
 
+            await new CompanySnapshotStore(_context).PreserveOnUpdateAsync(existing, quotation);
             existing.QuotationNumber = quotation.QuotationNumber;
             existing.CustomerId = quotation.CustomerId;
             existing.UserId = quotation.UserId;

@@ -28,6 +28,8 @@ namespace MiniERP.Infrastructure
             services.AddScoped<IContractRepository, ContractRepository>();
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<ICompanyProfileRepository, CompanyProfileRepository>();
+            services.AddScoped<CompanySnapshotStore>();
+            services.AddScoped<ICompanySnapshotReader>(sp => sp.GetRequiredService<CompanySnapshotStore>());
 
             return services;
         }

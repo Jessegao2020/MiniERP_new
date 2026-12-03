@@ -14,13 +14,15 @@ public static class DatabaseStartupMigrator
     public const string LastLegacyMigration = "20261111030000_UniqueQuotationNumber";
     public const string CleanupMigration = "20261119093000_RemoveLegacyArticles";
     public const string CompanyProfileMigration = "20261203090000_AddCompanyProfile";
+    public const string CompanySnapshotsMigration = "20261203150000_AddCompanySnapshots";
+    public static string CompanySnapshotsBackupPath(string erpPath)
+        => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(erpPath))!, "erp.pre-company-snapshots.db");
 
     public static string CompanyProfileBackupPath(string erpPath)
         => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(erpPath))!, "erp.pre-company-profile.db");
 
-    private static void BackupBeforeCompanyProfile(string erpPath)
+    private static void BackupDatabase(string erpPath, string backup)
     {
-        var backup = CompanyProfileBackupPath(erpPath);
         if (File.Exists(backup)) return;
         var temporary = backup + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -55,7 +57,9 @@ public static class DatabaseStartupMigrator
 
         var alreadyApplied = erp.Database.GetAppliedMigrations().ToHashSet(StringComparer.Ordinal);
         if (alreadyApplied.Count > 0 && !alreadyApplied.Contains(CompanyProfileMigration))
-            BackupBeforeCompanyProfile(erpPath);
+            BackupDatabase(erpPath, CompanyProfileBackupPath(erpPath));
+        if (alreadyApplied.Contains(CompanyProfileMigration) && !alreadyApplied.Contains(CompanySnapshotsMigration))
+            BackupDatabase(erpPath, CompanySnapshotsBackupPath(erpPath));
 
         if (!alreadyApplied.Contains(CleanupMigration) &&
             !alreadyApplied.Contains(LastLegacyMigration))

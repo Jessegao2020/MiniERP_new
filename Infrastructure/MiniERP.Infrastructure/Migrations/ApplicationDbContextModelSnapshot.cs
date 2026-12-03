@@ -17,6 +17,14 @@ namespace MiniERP.Infrastructure.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "8.0.22");
 
+            modelBuilder.Entity("MiniERP.Domain.CompanyBrandAsset", b =>
+                {
+                    b.Property<string>("Hash").HasColumnType("TEXT");
+                    b.Property<string>("LogoBase64").IsRequired().HasColumnType("TEXT");
+                    b.HasKey("Hash");
+                    b.ToTable("CompanyBrandAssets");
+                });
+
             modelBuilder.Entity("MiniERP.Domain.CompanyProfile", b =>
                 {
                     b.Property<int>("Id")
@@ -109,6 +117,9 @@ namespace MiniERP.Infrastructure.Migrations
 
             modelBuilder.Entity("MiniERP.Domain.Contract", b =>
                 {
+                    b.Property<string>("CompanySnapshotJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
@@ -357,6 +368,9 @@ namespace MiniERP.Infrastructure.Migrations
 
             modelBuilder.Entity("MiniERP.Domain.Invoice", b =>
                 {
+                    b.Property<string>("CompanySnapshotJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
@@ -522,6 +536,9 @@ namespace MiniERP.Infrastructure.Migrations
 
             modelBuilder.Entity("MiniERP.Domain.PackingList", b =>
                 {
+                    b.Property<string>("CompanySnapshotJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
@@ -711,6 +728,9 @@ namespace MiniERP.Infrastructure.Migrations
 
             modelBuilder.Entity("MiniERP.Domain.Quotation", b =>
                 {
+                    b.Property<string>("CompanySnapshotJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");

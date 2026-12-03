@@ -2,9 +2,10 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace MiniERP.Domain;
 
-public class Contract : AuditableEntity
+public class Contract : AuditableEntity, ICompanySnapshotDocument
 {
     public int Id { get; set; }
+    public string? CompanySnapshotJson { get; set; }
     public string ContractNumber { get; set; } = string.Empty;
     public DateTime ContractDate { get; set; } = DateTime.Now;
 

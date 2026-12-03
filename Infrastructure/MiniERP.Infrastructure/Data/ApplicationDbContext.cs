@@ -24,6 +24,7 @@ namespace MiniERP.Infrastructure.Data
         public DbSet<User> Users { get; set; }
         public DbSet<CompanyProfile> CompanyProfiles { get; set; }
         public DbSet<CompanyBankAccount> CompanyBankAccounts { get; set; }
+        public DbSet<CompanyBrandAsset> CompanyBrandAssets { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -41,6 +42,13 @@ namespace MiniERP.Infrastructure.Data
             {
                 entity.ToTable("CompanyBankAccounts");
                 entity.Property(a => a.Id).ValueGeneratedNever();
+            });
+
+            modelBuilder.Entity<CompanyBrandAsset>(entity =>
+            {
+                entity.ToTable("CompanyBrandAssets");
+                entity.HasKey(a => a.Hash);
+                entity.Property(a => a.Hash).ValueGeneratedNever();
             });
 
             modelBuilder.Entity<Quotation>()
