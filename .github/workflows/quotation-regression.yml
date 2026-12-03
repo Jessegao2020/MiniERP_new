@@ -52,6 +52,9 @@ jobs:
       - name: Company profile migration and bank accounts
         run: dotnet run --project tests/MiniERP.CompanyProfileIntegration -c Release
 
+      - name: Company snapshots, legacy migration and saved exports
+        run: dotnet run --project tests/MiniERP.CompanySnapshotIntegration -c Release
+
       - name: Avalonia desktop build
         run: dotnet build Desktop/MiniERP.Desktop.Avalonia -c Release
 
