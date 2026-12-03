@@ -8,4 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Infrastructure/MiniERP.Infrastructure/MiniERP.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../Desktop/MiniERP.Desktop.Avalonia/ViewModels/Settings/BankAccountEditor.cs" Link="BankAccountEditor.cs" />
+  </ItemGroup>
 </Project>

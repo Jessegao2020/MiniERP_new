@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MiniERP.ApplicationLayer.Services;
 using MiniERP.Desktop.Infrastructure;
 using MiniERP.Domain;
+using MiniERP.Desktop.ViewModels.Settings;
 using SkiaSharp;
 
 namespace MiniERP.Desktop.Views.Settings;
@@ -72,7 +73,7 @@ public partial class CompanySettingsView : UserControl
         {
             using var scope = App.Services.CreateScope();
             await scope.ServiceProvider.GetRequiredService<ICompanyProfileService>().SaveAsync(_profile);
-            RefreshAccounts(AccountsList.SelectedItem as CompanyBankAccount);
+            RefreshAccounts((AccountsList.SelectedItem as BankAccountEditor)?.Account);
             SetStatus("Company profile and bank accounts saved.");
         }
         catch (Exception ex) { SetStatus("Save failed: " + ex.Message); }
@@ -81,14 +82,21 @@ public partial class CompanySettingsView : UserControl
 
     private void RefreshAccounts(CompanyBankAccount? selected)
     {
-        AccountsList.ItemsSource = _profile?.BankAccounts.ToList();
-        AccountsList.SelectedItem = selected;
+        var rows = _profile?.BankAccounts.Select(account => new BankAccountEditor(account)).ToList()
+            ?? new List<BankAccountEditor>();
+        foreach (var row in rows)
+            row.PropertyChanged += (_, _) =>
+            {
+                if (!_busy) SetStatus("Unsaved bank account changes. Click Save to persist.");
+            };
+        AccountsList.ItemsSource = rows;
+        AccountsList.SelectedItem = rows.FirstOrDefault(row => ReferenceEquals(row.Account, selected));
         UpdateAccountEditor();
     }
     private void Account_SelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateAccountEditor();
     private void UpdateAccountEditor()
     {
-        var account = AccountsList.SelectedItem as CompanyBankAccount;
+        var account = AccountsList.SelectedItem as BankAccountEditor;
         AccountEditor.DataContext = account;
         AccountEditor.IsEnabled = account is not null;
     }
@@ -96,7 +104,7 @@ public partial class CompanySettingsView : UserControl
     private void NewAccount_Click(object? sender, RoutedEventArgs e)
     {
         if (_profile is null || _busy) return;
-        var account = new CompanyBankAccount { Label = "New account", Currency = "USD", IsActive = false };
+        var account = new CompanyBankAccount { Label = "New account", Currency = "", Beneficiary = _profile.Name, IsActive = false };
         _profile.BankAccounts.Add(account);
         RefreshAccounts(account);
         SetStatus("New account added to the edit buffer. Enter details before activation, then click Save.");
@@ -104,10 +112,10 @@ public partial class CompanySettingsView : UserControl
 
     private async void RemoveAccount_Click(object? sender, RoutedEventArgs e)
     {
-        if (_profile is null || _busy || AccountsList.SelectedItem is not CompanyBankAccount account) return;
+        if (_profile is null || _busy || AccountsList.SelectedItem is not BankAccountEditor row) return;
         if (!await ConfirmationDialog.ShowAsync(this, "Remove Bank Account", "Remove this account from the current company settings? Click Save to persist."))
             return;
-        _profile.BankAccounts.Remove(account);
+        _profile.BankAccounts.Remove(row.Account);
         RefreshAccounts(_profile.BankAccounts.FirstOrDefault());
         SetStatus("Account removed from the edit buffer. Click Save to persist.");
     }

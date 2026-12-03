@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using MiniERP.ApplicationLayer.Services;
 using MiniERP.Domain;
+using MiniERP.Desktop.ViewModels.Settings;
 using MiniERP.Infrastructure;
 using MiniERP.Infrastructure.Data;
 
@@ -41,7 +42,23 @@ try
         profile.Website = "example.invalid";
         profile.LogoBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOQAAAABJRU5ErkJggg==";
         profile.BankAccounts.Add(Account("USD primary", "usd", true));
-        profile.BankAccounts.Add(Account("EUR primary", "EUR", true));
+        // Reproduce editing an initially USD account to another currency.
+        var second = Account("EUR primary", "USD", true);
+        var editor = new BankAccountEditor(second);
+        var changes = new List<string?>();
+        editor.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+        editor.Currency = "EUR";
+        Check(second.Currency == "EUR" && changes.Contains(nameof(BankAccountEditor.Currency)),
+            "edited currency updates persistence model and list");
+        editor.IsActive = false;
+        Check(!second.IsDefault && changes.Contains(nameof(BankAccountEditor.IsDefault)),
+            "deactivation clears default and notifies controls");
+        editor.IsDefault = true;
+        Check(!second.IsDefault, "inactive account cannot be selected as default in editor");
+        editor.IsActive = true;
+        editor.IsDefault = true;
+        Check(second.IsDefault && editor.StateLabel == "Default", "activation and default state synchronized");
+        profile.BankAccounts.Add(second);
         profile.BankAccounts.Add(Account("USD alternative", "USD", false));
         await Run(provider, async s => { await s.SaveAsync(profile); return true; });
         var loaded = (await Run(provider, s => s.GetAsync()))!;
@@ -57,12 +74,16 @@ try
         alternate.BankName = "Updated bank";
         var eur = loaded.BankAccounts.Single(a => a.Currency == "EUR");
         loaded.BankAccounts.Remove(eur);
-        loaded.BankAccounts.Add(Account("CNY primary", "CNY", true));
+        var cny = Account("CNY primary", "USD", true);
+        var cnyEditor = new BankAccountEditor(cny);
+        cnyEditor.Currency = "CNY";
+        loaded.BankAccounts.Add(cny);
         await Run(provider, async s => { await s.SaveAsync(loaded); return true; });
         var updated = (await Run(provider, s => s.GetAsync()))!;
         Check(updated.Revision == 2 && updated.BankAccounts.Count == 3 &&
             updated.BankAccounts.Any(a => a.Id == alternate.Id && a.IsDefault && a.BankName == "Updated bank") &&
-            !updated.BankAccounts.Any(a => a.Id == eur.Id), "atomic account updates, insert and removal");
+            !updated.BankAccounts.Any(a => a.Id == eur.Id) &&
+            updated.BankAccounts.Any(a => a.Currency == "CNY" && a.IsDefault), "atomic account updates, insert and removal");
         stale.Name = "Stale update";
         await Reject(() => Run(provider, async s => { await s.SaveAsync(stale); return true; }), "reload");
         updated.BankAccounts.Add(Account("Conflicting default", "USD", true));

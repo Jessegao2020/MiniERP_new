@@ -71,6 +71,7 @@
                                         <StackPanel Orientation="Horizontal" Spacing="7">
                                             <TextBlock Text="{Binding Label}" />
                                             <TextBlock Opacity="0.65" Text="{Binding Currency}" />
+                                            <TextBlock Opacity="0.65" Text="{Binding StateLabel}" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -94,8 +95,8 @@
                             <TextBlock Grid.Row="7" Grid.Column="0" VerticalAlignment="Center" Text="Intermediary Bank" />
                             <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding IntermediaryBank, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </Grid>
-                                <CheckBox Content="Active" IsChecked="{Binding IsActive, Mode=TwoWay}" />
-                                <CheckBox Content="Default account for this currency" IsChecked="{Binding IsDefault, Mode=TwoWay}" />
+                                <CheckBox Content="Active" IsChecked="{Binding IsActive, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ToolTip.Tip="Available for future documents. Deactivating clears Default." />
+                                <CheckBox Content="Default account for this currency" IsEnabled="{Binding IsActive}" IsChecked="{Binding IsDefault, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ToolTip.Tip="Preferred account for this currency. Other active accounts are allowed." />
                             </StackPanel>
                         </Grid>
                     </StackPanel>

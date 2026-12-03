@@ -51,7 +51,7 @@ public sealed class CompanyProfileService(ICompanyProfileRepository repository) 
         p.Website = Clean(p.Website, 250, "Website");
         ValidateLogo(p.LogoBase64);
         var ids = new HashSet<Guid>();
-        var defaults = new HashSet<string>(StringComparer.Ordinal);
+        var defaults = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var account in p.BankAccounts)
         {
             if (account.Id == Guid.Empty || !ids.Add(account.Id) || account.CompanyProfileId != p.Id)
@@ -72,8 +72,10 @@ public sealed class CompanyProfileService(ICompanyProfileRepository repository) 
             if (account.IsActive && (account.Currency.Length != 3 ||
                 account.Beneficiary.Length == 0 || account.BankName.Length == 0 || account.AccountNumber.Length == 0))
                 throw new InvalidOperationException($"Active account '{account.Label}' needs currency, beneficiary, bank name and account number.");
-            if (account.IsDefault && (!account.IsActive || !defaults.Add(account.Currency)))
-                throw new InvalidOperationException("Only one active default bank account is allowed per currency.");
+            if (account.IsDefault && !account.IsActive)
+                throw new InvalidOperationException($"Inactive account '{account.Label}' cannot be an active default. Activate it or clear Default.");
+            if (account.IsDefault && !defaults.TryAdd(account.Currency, account.Label))
+                throw new InvalidOperationException($"Only one active default bank account is allowed for {account.Currency}: '{defaults[account.Currency]}' and '{account.Label}'. Clear Default on one account.");
         }
     }
 
