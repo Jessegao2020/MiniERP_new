@@ -49,6 +49,9 @@ jobs:
       - name: All editable XLSX formats and formulas
         run: dotnet run --project tests/MiniERP.SalesXlsxSmoke -c Release
 
+      - name: Company profile migration and bank accounts
+        run: dotnet run --project tests/MiniERP.CompanyProfileIntegration -c Release
+
       - name: Avalonia desktop build
         run: dotnet build Desktop/MiniERP.Desktop.Avalonia -c Release
 

@@ -24,13 +24,14 @@ public partial class CompanySettingsView : UserControl
         AttachedToVisualTree += async (_, _) =>
         {
             if (!_loaded) await LoadAsync();
+            else ShowLogo();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             LogoPreview.Source = null;
             _logo?.Dispose();
             _logo = null;
-            _loaded = false;
+            // Preserve the unsaved edit buffer when switching workspace tabs.
         };
     }
 
