@@ -65,6 +65,47 @@ foreach (var count in new[] { 1, 60 })
     CheckTotal(workbook, "Total CBM", p.TotalCbm + p.Packages.First().Cbm);
     Console.WriteLine($"PASS: Packing List ({count} goods / packages)");
 }
+// Near-boundary document: the PDF fits on one page. The previous XLSX
+// layout allocated 18 pt per metadata row and 108 pt for the summary,
+// causing an unnecessary second worksheet with this fixture.
+var compact = new PackingList
+{
+    PackingListNumber = "PL-COMPACT", PackingDate = new DateTime(2026, 1, 2),
+    CustomerNameSnapshot = "Example Customer", CustomerAddressSnapshot = "Berlin, Germany"
+};
+for (var n = 0; n < 5; n++)
+    compact.Items.Add(new PackingListItem { SortOrder = n, ArticleName = $"Board {n + 1}",
+        Description = "Embedded board", Specification = "4GB RAM", Quantity = 2m, Unit = "PCS" });
+compact.Packages.Add(new PackingPackage { CartonNumber = "1", PackageCount = 1,
+    Contents = "Boards", LengthCm = 45m, WidthCm = 32m, HeightCm = 40m, NetWeightKg = 4m, GrossWeightKg = 5m });
+using (var pdf = new MemoryStream())
+{
+    SalesDocumentPdfExporter.ExportPackingList(compact, pdf);
+    var content = System.Text.Encoding.Latin1.GetString(pdf.ToArray());
+    Check(System.Text.RegularExpressions.Regex.Matches(content, @"/Type\s*/Page\b").Count == 1,
+        "compact packing fixture fits one PDF page");
+}
+using (var output = new MemoryStream())
+{
+    PackingListXlsxExporter.Export(compact, output);
+    output.Position = 0;
+    using var book = new XLWorkbook(output);
+    Check(book.Worksheets.Count == 1, "compact packing fixture fits one XLSX sheet");
+    CheckBook(book, output, 1, "compact packing");
+    var sheet = book.Worksheet(1);
+    var last = sheet.LastRowUsed()!.RowNumber();
+    var printedHeight = Enumerable.Range(1, last).Sum(row => sheet.Row(row).Height);
+    Check(printedHeight <= 780d, "compact packing within A4 printable height at 100 percent");
+    CheckTotal(book, "Total Qty", compact.TotalQuantity);
+    CheckTotal(book, "Total Cartons", compact.TotalCartons);
+    CheckTotal(book, "Total N.W. (kg)", compact.TotalNetWeight);
+    CheckTotal(book, "Total G.W. (kg)", compact.TotalGrossWeight);
+    CheckTotal(book, "Total CBM", compact.TotalCbm);
+    Check(sheet.CellsUsed().Any(cell => !cell.HasFormula &&
+        cell.GetString().Replace("\r\n", "\n") == "Board 5\nEmbedded board\n4GB RAM"),
+        "compact packing retains description and specification");
+}
+Console.WriteLine("PASS: compact single-page packing list and calculated totals");
 Console.WriteLine("PASS: all five editable XLSX formats and calculated totals");
 
 static void CheckSales(string title, string number, string expectedText, decimal expectedTotal, int count,

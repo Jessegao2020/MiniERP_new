@@ -41,3 +41,12 @@ metadata, logo, print settings, formulas, Domain totals and recalculation on
 quantity/count edits. Manual print-preview validation in Excel/WPS/LibreOffice
 is still necessary. Company identity remains hardcoded pending a separate
 configuration phase. No database, permission, MCP or PDF template changes.
+
+Packing-list pagination refinement: ordinary metadata uses compact row heights,
+with extra height for longer values; section headers and the summary are more
+compact. Body capacity reserves continuation space before the existing shared
+footer. Print scale stays 100%. A five-goods/one-package fixture checks single
+PDF page and single XLSX worksheet, printable row height, retained details and
+all summary formulas. This does not promise equal pagination for arbitrary
+content: XLSX includes specification and remarks that can use extra space,
+and spreadsheet applications control the final physical print layout.

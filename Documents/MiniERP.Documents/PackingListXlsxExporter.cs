@@ -7,7 +7,13 @@ namespace MiniERP.Documents;
 public static class PackingListXlsxExporter
 {
     private const int LastColumn = 9;
-    private const double BodyLimit = 650;
+    // The shared footer separator starts at 690 pt. Reserve 18 pt for a
+    // continuation notice on non-final sheets instead of wasting 40 pt.
+    private const double BodyLimit = 672;
+    private const double SectionHeaderHeight = 38;
+    private const double SummaryRowHeight = 13;
+    private const double SummaryGap = 7;
+    private const double SummaryHeight = SummaryGap + 5 * SummaryRowHeight;
     private static readonly double[] Widths = { 7, 5, 13, 6, 6, 6, 6.5, 6.5, 7.5 };
 
     public static void Export(PackingList packing, Stream output)
@@ -49,7 +55,7 @@ public static class PackingListXlsxExporter
         var current = NewPage();
         void EnsureRow(string section, double height)
         {
-            var headerHeight = section == current.Section ? 0 : 44;
+            var headerHeight = section == current.Section ? 0 : SectionHeaderHeight;
             if (HeightBefore(current) + headerHeight + height > BodyLimit)
                 current = NewPage();
             if (current.Section != section) BeginSection(current, section);
@@ -105,7 +111,7 @@ public static class PackingListXlsxExporter
                 .Select(p => $"'{p.Name}'!{column}{p.Rows[0]}:{column}{p.Rows[^1]}");
             return $"SUM({string.Join(",", refs)})";
         }
-        if (HeightBefore(current) + 108 > BodyLimit) current = NewPage();
+        if (HeightBefore(current) + SummaryHeight > BodyLimit) current = NewPage();
         var summary = new[]
         {
             ("Total Qty", Sum("G", true), "0.####"),
@@ -114,7 +120,7 @@ public static class PackingListXlsxExporter
             ("Total G.W. (kg)", Sum("K", false), "0.###"),
             ("Total CBM", Sum("L", false), "0.0000")
         };
-        current.Row++;
+        current.Sheet.Row(current.Row++).Height = SummaryGap;
         foreach (var (label, formula, format) in summary)
         {
             var r = current.Row++;
@@ -125,7 +131,7 @@ public static class PackingListXlsxExporter
             sheet.Cell(r, 7).Style.NumberFormat.Format = format;
             sheet.Range(r, 1, r, 9).Style.Font.Bold = true;
             sheet.Range(r, 1, r, 9).Style.Font.FontSize = 9;
-            sheet.Row(r).Height = 18;
+            sheet.Row(r).Height = SummaryRowHeight;
         }
 
         if (!string.IsNullOrWhiteSpace(packing.Remarks))
@@ -184,7 +190,11 @@ public static class PackingListXlsxExporter
             sheet.Range(r, 5, r, 6).Merge().Value = meta[i].Label;
             sheet.Range(r, 5, r, 6).Style.Font.Bold = true;
             sheet.Range(r, 7, r, 9).Merge().Value = meta[i].Value ?? string.Empty;
-            sheet.Row(r).Height = 18;
+            // Compact ordinary metadata, but retain room for a long value.
+            var value = meta[i].Value ?? string.Empty;
+            var customerLine = i > 0 && i - 1 < lines.Length ? lines[i - 1] : string.Empty;
+            sheet.Row(r).Height = Math.Max(14d, Math.Max(HeaderTextHeight(value, 26),
+                HeaderTextHeight(customerLine, 34)));
         }
         sheet.Range("A6:I14").Style.Font.FontSize = 8;
         sheet.Range("A6:I14").Style.Alignment.WrapText = true;
@@ -201,7 +211,7 @@ public static class PackingListXlsxExporter
         sheet.Range(r, 1, r, 9).Merge().Value = section;
         sheet.Range(r, 1, r, 9).Style.Font.Bold = true;
         sheet.Range(r, 1, r, 9).Style.Font.FontSize = 10;
-        sheet.Row(r).Height = 18;
+        sheet.Row(r).Height = 16;
         r = p.Row++;
         if (section == "Goods")
         {
@@ -220,7 +230,7 @@ public static class PackingListXlsxExporter
         header.Style.Font.FontSize = 7.8;
         header.Style.Alignment.WrapText = true;
         header.Style.Border.BottomBorder = XLBorderStyleValues.Thin;
-        sheet.Row(r).Height = 26;
+        sheet.Row(r).Height = 22;
     }
 
     private static void StyleRow(IXLWorksheet sheet, int row, double height)
@@ -232,6 +242,13 @@ public static class PackingListXlsxExporter
         range.Style.Border.BottomBorder = XLBorderStyleValues.Hair;
         sheet.Row(row).Height = height;
     }
+    private static double HeaderTextHeight(string? text, int width)
+    {
+        var lines = (text ?? string.Empty).Replace("\r\n", "\n").Split('\n')
+            .Sum(line => Math.Max(1, (int)Math.Ceiling(line.Length / (double)width)));
+        return Math.Max(14d, lines * 11d + 3d);
+    }
+
     private static double TextHeight(string? text, int width)
     {
         var lines = (text ?? string.Empty).Replace("\r\n", "\n").Split('\n')
