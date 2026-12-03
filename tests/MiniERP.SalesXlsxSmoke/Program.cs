@@ -92,6 +92,8 @@ using (var output = new MemoryStream())
     using var book = new XLWorkbook(output);
     Check(book.Worksheets.Count == 1, "compact packing fixture fits one XLSX sheet");
     CheckBook(book, output, 1, "compact packing");
+    Check(!Contains(book, "CUSTOMER") && book.Worksheet(1).Cell("A6").GetString() == compact.CustomerNameSnapshot,
+        "packing customer name aligned with metadata without redundant title");
     var sheet = book.Worksheet(1);
     var last = sheet.LastRowUsed()!.RowNumber();
     var printedHeight = Enumerable.Range(1, last).Sum(row => sheet.Row(row).Height);

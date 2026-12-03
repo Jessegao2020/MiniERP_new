@@ -167,14 +167,13 @@ public static class PackingListXlsxExporter
 
     private static int BuildFirstHeader(IXLWorksheet sheet, PackingList p)
     {
-        sheet.Range("A6:D6").Merge().Value = "CUSTOMER";
-        sheet.Range("A6:D6").Style.Font.Bold = true;
         var lines = new[] { p.CustomerNameSnapshot, p.CustomerContactSnapshot }
             .Concat((CountryRegionNames.ExpandAddressCountry(p.CustomerAddressSnapshot) ?? string.Empty)
                 .Replace("\r\n", "\n").Split('\n'))
             .Where(t => !string.IsNullOrWhiteSpace(t)).ToArray();
-        for (var i = 0; i < 8; i++)
-            sheet.Range(7 + i, 1, 7 + i, 4).Merge().Value = i < lines.Length ? lines[i] : string.Empty;
+        for (var i = 0; i < 9; i++)
+            sheet.Range(6 + i, 1, 6 + i, 4).Merge().Value = i < lines.Length ? lines[i] : string.Empty;
+        sheet.Range("A6:D6").Style.Font.Bold = true;
 
         var meta = new (string Label, string? Value)[]
         {
@@ -192,7 +191,7 @@ public static class PackingListXlsxExporter
             sheet.Range(r, 7, r, 9).Merge().Value = meta[i].Value ?? string.Empty;
             // Compact ordinary metadata, but retain room for a long value.
             var value = meta[i].Value ?? string.Empty;
-            var customerLine = i > 0 && i - 1 < lines.Length ? lines[i - 1] : string.Empty;
+            var customerLine = i < lines.Length ? lines[i] : string.Empty;
             sheet.Row(r).Height = Math.Max(14d, Math.Max(HeaderTextHeight(value, 26),
                 HeaderTextHeight(customerLine, 34)));
         }
