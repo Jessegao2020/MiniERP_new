@@ -25,6 +25,9 @@ public static class QuotationPdfExporter
     private static readonly SKTypeface Italic = DocumentPdfStyle.Italic;
 
     public static void Export(Quotation quotation, Stream output)
+        => Export(quotation, DocumentRenderContext.Legacy, output);
+
+    public static void Export(Quotation quotation, DocumentRenderContext context, Stream output)
     {
         if (quotation.Items.Count == 0)
             throw new InvalidOperationException("A quotation needs at least one item before it can be exported.");
@@ -45,8 +48,8 @@ public static class QuotationPdfExporter
             canvas.Clear(SKColors.White);
 
             var y = plan.IsFirstPage
-                ? DrawFirstPageHeader(canvas, quotation)
-                : DrawContinuationHeader(canvas, quotation);
+                ? DrawFirstPageHeader(canvas, quotation, context)
+                : DrawContinuationHeader(canvas, quotation, context);
 
             if (plan.Items.Count > 0)
             {
@@ -74,7 +77,7 @@ public static class QuotationPdfExporter
                 DrawContinuedOnNextPage(canvas, y + 8f);
             }
 
-            DrawFooter(canvas, pageIndex + 1, plans.Count);
+            DrawFooter(canvas, pageIndex + 1, plans.Count, context);
             document.EndPage();
         }
 
@@ -127,9 +130,9 @@ public static class QuotationPdfExporter
     private const float FirstTableDataY = 354f;
     private const float ContinuationTableDataY = 140f;
 
-    private static float DrawFirstPageHeader(SKCanvas canvas, Quotation quotation)
+    private static float DrawFirstPageHeader(SKCanvas canvas, Quotation quotation, DocumentRenderContext context)
     {
-        DrawBrandHeader(canvas, 71f, 108f);
+        DrawBrandHeader(canvas, 71f, 108f, context);
 
         using var title = Paint(24f, Bold);
         RightText(canvas, "Quotation", Right - 3f, 146f, title);
@@ -177,40 +180,42 @@ public static class QuotationPdfExporter
         return 317f;
     }
 
-    private static float DrawContinuationHeader(SKCanvas canvas, Quotation quotation)
+    private static float DrawContinuationHeader(SKCanvas canvas, Quotation quotation, DocumentRenderContext context)
     {
-        DrawBrandHeader(canvas, 55f, 88f);
+        DrawBrandHeader(canvas, 55f, 88f, context);
         using var smallTitle = Paint(10f, Bold);
         DocumentPdfStyle.DrawText(canvas, $"Quotation {quotation.QuotationNumber} — continued", Left, 108f, smallTitle);
         return 116f;
     }
 
-    private static void DrawBrandHeader(SKCanvas canvas, float logoBaseline, float lineY)
+    private static void DrawBrandHeader(SKCanvas canvas, float logoBaseline, float lineY, DocumentRenderContext context)
     {
         // The source PNG has transparent padding above the artwork. Offset it so the
         // visible top of the official logo aligns with the company-name text block.
-        DrawOfficialLogo(canvas, Left, logoBaseline - 17f);
+        DrawOfficialLogo(canvas, Left, logoBaseline - 17f, context);
 
         using var company = Paint(10.2f, Bold);
         using var tagline = Paint(7.1f, Italic);
-        RightText(canvas, "Baoding Forlinx Embedded Technology Co., Ltd", Right - 3f, logoBaseline - 4f, company);
-        RightText(canvas, "Trusted Designer & Manufacturer of System on Module", Right - 3f, logoBaseline + 9f, tagline);
+        RightText(canvas, context.CompanyName, Right - 3f, logoBaseline - 4f, company);
+        RightText(canvas, context.Tagline, Right - 3f, logoBaseline + 9f, tagline);
 
         using var rule = Stroke(0.8f, new SKColor(70, 70, 70));
         canvas.DrawLine(Left, lineY, Right, lineY, rule);
     }
 
-    private static void DrawOfficialLogo(SKCanvas canvas, float x, float y)
+    private static void DrawOfficialLogo(SKCanvas canvas, float x, float y, DocumentRenderContext context)
     {
-        using var bitmap = SKBitmap.Decode(DocumentBrandAssets.ForlinxLogoPng)
-            ?? throw new InvalidOperationException("The official Forlinx logo asset could not be decoded.");
+        var bytes = context.GetLogoBytes();
+        if (bytes is null) return;
+        using var bitmap = SKBitmap.Decode(bytes)
+            ?? throw new InvalidOperationException("The company logo asset could not be decoded.");
         using var paint = new SKPaint
         {
             IsAntialias = true,
             FilterQuality = SKFilterQuality.High
         };
 
-        const float width = 132f;
+        var width = Math.Min(132f, 32f * bitmap.Width / bitmap.Height);
         var height = width * bitmap.Height / bitmap.Width;
         canvas.DrawBitmap(bitmap, SKRect.Create(x, y, width, height), paint);
     }
@@ -292,7 +297,7 @@ public static class QuotationPdfExporter
         RightText(canvas, "Continued on next page", Right, y, notice);
     }
 
-    private static void DrawFooter(SKCanvas canvas, int pageNumber, int pageCount)
+    private static void DrawFooter(SKCanvas canvas, int pageNumber, int pageCount, DocumentRenderContext context)
     {
         using var rule = Stroke(0.75f, new SKColor(70, 70, 70));
         using var company = Paint(6.5f, Bold);
@@ -306,17 +311,20 @@ public static class QuotationPdfExporter
         // the printable bottom area is used instead of leaving a large blank band.
         const float y = 770f;
         const float lineStep = 10.5f;
-        DocumentPdfStyle.DrawText(canvas, "Baoding Forlinx Embedded Technology Co., Ltd", Left + 2f, y, company);
-        DocumentPdfStyle.DrawText(canvas, "2699 Xiangyang North Street", Left + 2f, y + lineStep, text);
-        DocumentPdfStyle.DrawText(canvas, "071000 Baoding", Left + 2f, y + lineStep * 2f, text);
-        DocumentPdfStyle.DrawText(canvas, "China", Left + 2f, y + lineStep * 3f, text);
+        DocumentPdfStyle.DrawText(canvas, context.CompanyName, Left + 2f, y, company);
+        DocumentPdfStyle.DrawText(canvas, context.Street, Left + 2f, y + lineStep, text);
+        DocumentPdfStyle.DrawText(canvas, context.PostalCity, Left + 2f, y + lineStep * 2f, text);
+        DocumentPdfStyle.DrawText(canvas, context.Country, Left + 2f, y + lineStep * 3f, text);
 
         const float bankLabelX = 286f;
         const float bankValueX = 359f;
-        DrawMeta(canvas, "Bank Name:", "China Construction Bank", bankLabelX, bankValueX, y, label, text);
-        DrawMeta(canvas, "Bank Address:", "345 Longxing West Rd, Baoding, China", bankLabelX, bankValueX, y + lineStep, label, text);
-        DrawMeta(canvas, "Bank Account:", "1301 4600 6002 2010 0241", bankLabelX, bankValueX, y + lineStep * 2f, label, text);
-        DrawMeta(canvas, "Swift Code:", "PCBCCNBJ", bankLabelX, bankValueX, y + lineStep * 3f, label, text);
+        if (context.Bank is not null)
+        {
+            DrawMeta(canvas, "Bank Name:", context.Bank?.Name ?? string.Empty, bankLabelX, bankValueX, y, label, text);
+            DrawMeta(canvas, "Bank Address:", context.Bank?.Address ?? string.Empty, bankLabelX, bankValueX, y + lineStep, label, text);
+            DrawMeta(canvas, "Bank Account:", context.Bank?.AccountNumber ?? string.Empty, bankLabelX, bankValueX, y + lineStep * 2f, label, text);
+            DrawMeta(canvas, "Swift Code:", context.Bank?.SwiftCode ?? string.Empty, bankLabelX, bankValueX, y + lineStep * 3f, label, text);
+        }
 
         CenterText(canvas, $"Page {pageNumber} of {pageCount}", PageWidth / 2f, 826f, page);
     }

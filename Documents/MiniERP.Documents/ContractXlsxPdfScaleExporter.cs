@@ -6,5 +6,8 @@ namespace MiniERP.Documents;
 public static class ContractXlsxPdfScaleExporter
 {
     public static void Export(Contract contract, Stream output)
-        => XlsxPageLayout.Export(SalesXlsxDocument.From(contract), output);
+        => Export(contract, DocumentRenderContext.Legacy, output);
+
+    public static void Export(Contract contract, DocumentRenderContext context, Stream output)
+        => XlsxPageLayout.Export(SalesXlsxDocument.From(contract), context, output);
 }

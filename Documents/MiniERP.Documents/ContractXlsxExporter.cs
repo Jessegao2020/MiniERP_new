@@ -6,5 +6,8 @@ namespace MiniERP.Documents;
 public static class ContractXlsxExporter
 {
     public static void Export(Contract contract, Stream output)
-        => SalesXlsxRenderer.Export(SalesXlsxDocument.From(contract), output);
+        => Export(contract, DocumentRenderContext.Legacy, output);
+
+    public static void Export(Contract contract, DocumentRenderContext context, Stream output)
+        => SalesXlsxRenderer.Export(SalesXlsxDocument.From(contract), context, output);
 }

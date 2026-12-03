@@ -24,6 +24,9 @@ public static class SalesDocumentPdfExporter
     private static readonly SKTypeface Italic = DocumentPdfStyle.Italic;
 
     public static void ExportInvoice(Invoice invoice, Stream output)
+        => ExportInvoice(invoice, DocumentRenderContext.Legacy, output);
+
+    public static void ExportInvoice(Invoice invoice, DocumentRenderContext context, Stream output)
     {
         if (invoice.Items.Count == 0)
             throw new InvalidOperationException("The invoice needs at least one item before it can be exported.");
@@ -41,8 +44,8 @@ public static class SalesDocumentPdfExporter
             canvas.Clear(SKColors.White);
 
             var y = pageIndex == 0
-                ? DrawInvoiceFirstPageHeader(canvas, invoice)
-                : DrawContinuationHeader(canvas, invoice.DocumentTitle, invoice.InvoiceNumber);
+                ? DrawInvoiceFirstPageHeader(canvas, invoice, context)
+                : DrawContinuationHeader(canvas, invoice.DocumentTitle, invoice.InvoiceNumber, context);
             y = DrawInvoiceTableHeader(canvas, invoice.Currency, y);
 
             var itemNumber = page.StartItemNumber;
@@ -62,7 +65,7 @@ public static class SalesDocumentPdfExporter
             else
                 DocumentPdfStyle.DrawContinuedOnNextPage(canvas, y + 8f);
 
-            DocumentPdfStyle.DrawFooter(canvas, pageIndex + 1, pages.Count);
+            DocumentPdfStyle.DrawFooter(canvas, pageIndex + 1, pages.Count, context);
             document.EndPage();
         }
 
@@ -70,6 +73,9 @@ public static class SalesDocumentPdfExporter
     }
 
     public static void ExportPackingList(PackingList packingList, Stream output)
+        => ExportPackingList(packingList, DocumentRenderContext.Legacy, output);
+
+    public static void ExportPackingList(PackingList packingList, DocumentRenderContext context, Stream output)
     {
         if (packingList.Items.Count == 0)
             throw new InvalidOperationException("The packing list needs at least one item before it can be exported.");
@@ -86,7 +92,7 @@ public static class SalesDocumentPdfExporter
         var itemIndex = 0;
         var packageIndex = 0;
         var pageNumber = 1;
-        var canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: true, out var y);
+        var canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: true, context: context, out var y);
 
         using var section = Paint(9f, Bold);
         canvas.DrawText("Goods", Left, y, section);
@@ -99,11 +105,11 @@ public static class SalesDocumentPdfExporter
             if (y + rowHeight > ContentBottom)
             {
                 DocumentPdfStyle.DrawContinuedOnNextPage(canvas, Math.Min(y + 8f, 716f));
-                DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount);
+                DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount, context);
                 document.EndPage();
 
                 pageNumber++;
-                canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: false, out y);
+                canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: false, context: context, out y);
                 canvas.DrawText("Goods — continued", Left, y, section);
                 y += 12f;
                 y = DrawPackingItemHeader(canvas, y);
@@ -120,10 +126,10 @@ public static class SalesDocumentPdfExporter
 
         if (y + 82f > ContentBottom)
         {
-            DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount);
+            DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount, context);
             document.EndPage();
             pageNumber++;
-            canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: false, out y);
+            canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: false, context: context, out y);
         }
 
         canvas.DrawText("Packages / Cartons", Left, y, section);
@@ -136,11 +142,11 @@ public static class SalesDocumentPdfExporter
             if (y + rowHeight > ContentBottom)
             {
                 DocumentPdfStyle.DrawContinuedOnNextPage(canvas, Math.Min(y + 8f, 716f));
-                DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount);
+                DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount, context);
                 document.EndPage();
 
                 pageNumber++;
-                canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: false, out y);
+                canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: false, context: context, out y);
                 canvas.DrawText("Packages / Cartons — continued", Left, y, section);
                 y += 12f;
                 y = DrawPackageHeader(canvas, y);
@@ -157,14 +163,14 @@ public static class SalesDocumentPdfExporter
 
         if (y + 28f > ContentBottom)
         {
-            DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount);
+            DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount, context);
             document.EndPage();
             pageNumber++;
-            canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: false, out y);
+            canvas = BeginPackingPage(document, packingList, pageNumber, firstPage: false, context: context, out y);
         }
 
         DrawPackingTotals(canvas, packingList, y);
-        DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount);
+        DocumentPdfStyle.DrawFooter(canvas, pageNumber, pageCount, context);
         document.EndPage();
         document.Close();
     }
@@ -202,9 +208,9 @@ public static class SalesDocumentPdfExporter
         return pages;
     }
 
-    private static float DrawInvoiceFirstPageHeader(SKCanvas canvas, Invoice invoice)
+    private static float DrawInvoiceFirstPageHeader(SKCanvas canvas, Invoice invoice, DocumentRenderContext context)
     {
-        DocumentPdfStyle.DrawBrandHeader(canvas, 71f, 108f);
+        DocumentPdfStyle.DrawBrandHeader(canvas, 71f, 108f, context);
         using var title = Paint(24f, Bold);
         RightText(canvas, invoice.DocumentTitle, Right - 3f, 146f, title);
 
@@ -247,9 +253,9 @@ public static class SalesDocumentPdfExporter
         return 317f;
     }
 
-    private static float DrawPackingFirstPageHeader(SKCanvas canvas, PackingList packingList)
+    private static float DrawPackingFirstPageHeader(SKCanvas canvas, PackingList packingList, DocumentRenderContext context)
     {
-        DocumentPdfStyle.DrawBrandHeader(canvas, 71f, 108f);
+        DocumentPdfStyle.DrawBrandHeader(canvas, 71f, 108f, context);
         using var title = Paint(24f, Bold);
         RightText(canvas, "Packing List", Right - 3f, 146f, title);
 
@@ -292,9 +298,9 @@ public static class SalesDocumentPdfExporter
         return 317f;
     }
 
-    private static float DrawContinuationHeader(SKCanvas canvas, string title, string number)
+    private static float DrawContinuationHeader(SKCanvas canvas, string title, string number, DocumentRenderContext context)
     {
-        DocumentPdfStyle.DrawBrandHeader(canvas, 55f, 88f);
+        DocumentPdfStyle.DrawBrandHeader(canvas, 55f, 88f, context);
         using var small = Paint(10f, Bold);
         canvas.DrawText($"{title} {number} — continued", Left, 108f, small);
         return 116f;
@@ -405,13 +411,14 @@ public static class SalesDocumentPdfExporter
         PackingList packingList,
         int pageNumber,
         bool firstPage,
+        DocumentRenderContext context,
         out float y)
     {
         var canvas = document.BeginPage(PageWidth, PageHeight);
         canvas.Clear(SKColors.White);
         y = firstPage
-            ? DrawPackingFirstPageHeader(canvas, packingList)
-            : DrawContinuationHeader(canvas, "Packing List", packingList.PackingListNumber);
+            ? DrawPackingFirstPageHeader(canvas, packingList, context)
+            : DrawContinuationHeader(canvas, "Packing List", packingList.PackingListNumber, context);
         return canvas;
     }
 

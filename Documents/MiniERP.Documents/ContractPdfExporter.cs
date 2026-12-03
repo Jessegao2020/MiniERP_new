@@ -23,6 +23,9 @@ public static class ContractPdfExporter
     private static readonly SKTypeface Italic = DocumentPdfStyle.Italic;
 
     public static void Export(Contract contract, Stream output)
+        => Export(contract, DocumentRenderContext.Legacy, output);
+
+    public static void Export(Contract contract, DocumentRenderContext context, Stream output)
     {
         if (contract.Items.Count == 0)
             throw new InvalidOperationException("A contract needs at least one item before it can be exported.");
@@ -40,8 +43,8 @@ public static class ContractPdfExporter
             canvas.Clear(SKColors.White);
 
             var y = pageIndex == 0
-                ? DrawHeader(canvas, contract)
-                : DrawContinuationHeader(canvas, contract);
+                ? DrawHeader(canvas, contract, context)
+                : DrawContinuationHeader(canvas, contract, context);
             y = DrawTableHeader(canvas, contract.Currency, y);
 
             var itemNo = page.StartItemNumber;
@@ -61,7 +64,7 @@ public static class ContractPdfExporter
             else
                 DocumentPdfStyle.DrawContinuedOnNextPage(canvas, y + 8f);
 
-            DocumentPdfStyle.DrawFooter(canvas, pageIndex + 1, pages.Count);
+            DocumentPdfStyle.DrawFooter(canvas, pageIndex + 1, pages.Count, context);
             document.EndPage();
         }
 
@@ -100,9 +103,9 @@ public static class ContractPdfExporter
         return pages;
     }
 
-    private static float DrawHeader(SKCanvas canvas, Contract contract)
+    private static float DrawHeader(SKCanvas canvas, Contract contract, DocumentRenderContext context)
     {
-        DocumentPdfStyle.DrawBrandHeader(canvas, 71f, 108f);
+        DocumentPdfStyle.DrawBrandHeader(canvas, 71f, 108f, context);
 
         using var title = Paint(24f, Bold);
         DrawRight(canvas, "Sales Contract", Right - 3f, 146f, title);
@@ -112,9 +115,9 @@ public static class ContractPdfExporter
         using var label = Paint(8.5f, Bold);
 
         canvas.DrawText("SELLER", Left + 3f, 180f, section);
-        canvas.DrawText("Baoding Forlinx Embedded Technology Co., Ltd", Left + 3f, 195f, text);
-        canvas.DrawText("2699 Xiangyang North Street", Left + 3f, 207f, text);
-        canvas.DrawText("071000 Baoding, China", Left + 3f, 219f, text);
+        canvas.DrawText(context.CompanyName, Left + 3f, 195f, text);
+        canvas.DrawText(context.Street, Left + 3f, 207f, text);
+        canvas.DrawText(context.CityAndCountry, Left + 3f, 219f, text);
 
         canvas.DrawText("BUYER", 310f, 180f, section);
         canvas.DrawText(contract.CustomerNameSnapshot ?? string.Empty, 310f, 195f, text);
@@ -151,9 +154,9 @@ public static class ContractPdfExporter
         return 320f;
     }
 
-    private static float DrawContinuationHeader(SKCanvas canvas, Contract contract)
+    private static float DrawContinuationHeader(SKCanvas canvas, Contract contract, DocumentRenderContext context)
     {
-        DocumentPdfStyle.DrawBrandHeader(canvas, 55f, 88f);
+        DocumentPdfStyle.DrawBrandHeader(canvas, 55f, 88f, context);
         using var small = Paint(10f, Bold);
         canvas.DrawText($"Sales Contract {contract.ContractNumber} — continued", Left, 108f, small);
         return 116f;

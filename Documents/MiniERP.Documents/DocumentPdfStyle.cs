@@ -26,23 +26,23 @@ internal static class DocumentPdfStyle
     private static readonly SKTypeface LatinBold = FindLatinTypeface(SKFontStyle.Bold);
     private static readonly SKTypeface LatinItalic = FindLatinTypeface(SKFontStyle.Italic);
 
-    public static void DrawBrandHeader(SKCanvas canvas, float logoBaseline, float lineY)
+    public static void DrawBrandHeader(SKCanvas canvas, float logoBaseline, float lineY, DocumentRenderContext context)
     {
         // This is the final approved Quotation placement. The source PNG contains
         // transparent top padding, so -17f aligns the visible logo top with the
         // company-name text block.
-        DrawOfficialLogo(canvas, Left, logoBaseline - 17f);
+        DrawOfficialLogo(canvas, Left, logoBaseline - 17f, context);
 
         using var company = Paint(10.2f, Bold);
         using var tagline = Paint(7.1f, Italic);
-        RightText(canvas, "Baoding Forlinx Embedded Technology Co., Ltd", Right - 3f, logoBaseline - 4f, company);
-        RightText(canvas, "Trusted Designer & Manufacturer of System on Module", Right - 3f, logoBaseline + 9f, tagline);
+        RightText(canvas, context.CompanyName, Right - 3f, logoBaseline - 4f, company);
+        RightText(canvas, context.Tagline, Right - 3f, logoBaseline + 9f, tagline);
 
         using var rule = Stroke(0.8f, new SKColor(70, 70, 70));
         canvas.DrawLine(Left, lineY, Right, lineY, rule);
     }
 
-    public static void DrawFooter(SKCanvas canvas, int pageNumber, int pageCount)
+    public static void DrawFooter(SKCanvas canvas, int pageNumber, int pageCount, DocumentRenderContext context)
     {
         using var rule = Stroke(0.75f, new SKColor(70, 70, 70));
         using var company = Paint(6.5f, Bold);
@@ -54,15 +54,18 @@ internal static class DocumentPdfStyle
 
         const float y = 770f;
         const float lineStep = 10.5f;
-        DrawText(canvas, "Baoding Forlinx Embedded Technology Co., Ltd", Left + 2f, y, company);
-        DrawText(canvas, "2699 Xiangyang North Street", Left + 2f, y + lineStep, text);
-        DrawText(canvas, "071000 Baoding", Left + 2f, y + lineStep * 2f, text);
-        DrawText(canvas, "China", Left + 2f, y + lineStep * 3f, text);
+        DrawText(canvas, context.CompanyName, Left + 2f, y, company);
+        DrawText(canvas, context.Street, Left + 2f, y + lineStep, text);
+        DrawText(canvas, context.PostalCity, Left + 2f, y + lineStep * 2f, text);
+        DrawText(canvas, context.Country, Left + 2f, y + lineStep * 3f, text);
 
-        DrawMeta(canvas, "Bank Name:", "China Construction Bank", 286f, 359f, y, label, text);
-        DrawMeta(canvas, "Bank Address:", "345 Longxing West Rd, Baoding, China", 286f, 359f, y + lineStep, label, text);
-        DrawMeta(canvas, "Bank Account:", "1301 4600 6002 2010 0241", 286f, 359f, y + lineStep * 2f, label, text);
-        DrawMeta(canvas, "Swift Code:", "PCBCCNBJ", 286f, 359f, y + lineStep * 3f, label, text);
+        if (context.Bank is not null)
+        {
+            DrawMeta(canvas, "Bank Name:", context.Bank?.Name ?? string.Empty, 286f, 359f, y, label, text);
+            DrawMeta(canvas, "Bank Address:", context.Bank?.Address ?? string.Empty, 286f, 359f, y + lineStep, label, text);
+            DrawMeta(canvas, "Bank Account:", context.Bank?.AccountNumber ?? string.Empty, 286f, 359f, y + lineStep * 2f, label, text);
+            DrawMeta(canvas, "Swift Code:", context.Bank?.SwiftCode ?? string.Empty, 286f, 359f, y + lineStep * 3f, label, text);
+        }
 
         CenterText(canvas, $"Page {pageNumber} of {pageCount}", PageWidth / 2f, 826f, page);
     }
@@ -134,17 +137,19 @@ internal static class DocumentPdfStyle
         DrawText(canvas, value, centerX - MeasureText(value, paint) / 2f, baseline, paint);
     }
 
-    private static void DrawOfficialLogo(SKCanvas canvas, float x, float y)
+    private static void DrawOfficialLogo(SKCanvas canvas, float x, float y, DocumentRenderContext context)
     {
-        using var bitmap = SKBitmap.Decode(DocumentBrandAssets.ForlinxLogoPng)
-            ?? throw new InvalidOperationException("The official Forlinx logo asset could not be decoded.");
+        var bytes = context.GetLogoBytes();
+        if (bytes is null) return;
+        using var bitmap = SKBitmap.Decode(bytes)
+            ?? throw new InvalidOperationException("The company logo asset could not be decoded.");
         using var paint = new SKPaint
         {
             IsAntialias = true,
             FilterQuality = SKFilterQuality.High
         };
 
-        const float width = 132f;
+        var width = Math.Min(132f, 32f * bitmap.Width / bitmap.Height);
         var height = width * bitmap.Height / bitmap.Width;
         canvas.DrawBitmap(bitmap, SKRect.Create(x, y, width, height), paint);
     }

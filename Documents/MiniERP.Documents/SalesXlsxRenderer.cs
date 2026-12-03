@@ -19,7 +19,7 @@ internal static class SalesXlsxRenderer
     private static readonly SKTypeface DetailTypeface =
         SKTypeface.FromFamilyName("DejaVu Sans", SKFontStyle.Normal) ?? SKTypeface.Default;
 
-    public static void Export(SalesXlsxDocument document, Stream output)
+    public static IReadOnlyList<int> Export(SalesXlsxDocument document, DocumentRenderContext context, Stream output)
     {
         if (document.Items.Count == 0)
             throw new InvalidOperationException("The document needs at least one item before it can be exported.");
@@ -28,6 +28,7 @@ internal static class SalesXlsxRenderer
 
         using var workbook = new XLWorkbook();
         var pageAmountReferences = new List<string>();
+        var footerRows = new List<int>();
 
         for (var pageIndex = 0; pageIndex < pages.Count; pageIndex++)
         {
@@ -37,8 +38,8 @@ internal static class SalesXlsxRenderer
             ConfigurePage(sheet);
 
             var tableHeaderRow = pageIndex == 0
-                ? BuildFirstPageHeader(sheet, document)
-                : BuildContinuationHeader(sheet, document);
+                ? BuildFirstPageHeader(sheet, document, context)
+                : BuildContinuationHeader(sheet, document, context);
 
             BuildTableHeader(sheet, document.Currency, tableHeaderRow);
             var itemsResult = BuildItems(
@@ -55,7 +56,8 @@ internal static class SalesXlsxRenderer
             else
                 row = BuildContinuationNotice(sheet, row);
 
-            row = BuildFooter(sheet, row, pageNumber, pages.Count);
+            row = BuildFooter(sheet, row, pageNumber, pages.Count, context);
+            footerRows.Add(row - 4);
 
             sheet.PageSetup.PageOrientation = XLPageOrientation.Portrait;
             sheet.PageSetup.PaperSize = XLPaperSize.A4Paper;
@@ -67,6 +69,7 @@ internal static class SalesXlsxRenderer
         }
 
         workbook.SaveAs(output);
+        return footerRows;
     }
 
     private static void ConfigurePage(IXLWorksheet sheet)
@@ -81,9 +84,9 @@ internal static class SalesXlsxRenderer
         sheet.Column(8).Width = 16;
     }
 
-    private static int BuildFirstPageHeader(IXLWorksheet sheet, SalesXlsxDocument document)
+    private static int BuildFirstPageHeader(IXLWorksheet sheet, SalesXlsxDocument document, DocumentRenderContext context)
     {
-        BuildBrandHeader(sheet, compact: false);
+        BuildBrandHeader(sheet, context, compact: false);
 
         var title = sheet.Range("A4:H4").Merge();
         title.Value = document.Title;
@@ -100,9 +103,9 @@ internal static class SalesXlsxRenderer
         sheet.Range("A6:H6").Style.Font.FontSize = 8.8;
         sheet.Row(6).Height = 18;
 
-        sheet.Range("A7:D7").Merge().Value = "Baoding Forlinx Embedded Technology Co., Ltd";
-        sheet.Range("A8:D8").Merge().Value = "2699 Xiangyang North Street";
-        sheet.Range("A9:D9").Merge().Value = "071000 Baoding, China";
+        sheet.Range("A7:D7").Merge().Value = context.CompanyName;
+        sheet.Range("A8:D8").Merge().Value = context.Street;
+        sheet.Range("A9:D9").Merge().Value = context.CityAndCountry;
 
         sheet.Range("E7:H7").Merge().Value = document.CustomerName ?? string.Empty;
         sheet.Range("E8:H8").Merge().Value = document.CustomerContact ?? string.Empty;
@@ -140,9 +143,9 @@ internal static class SalesXlsxRenderer
         return 20;
     }
 
-    private static int BuildContinuationHeader(IXLWorksheet sheet, SalesXlsxDocument document)
+    private static int BuildContinuationHeader(IXLWorksheet sheet, SalesXlsxDocument document, DocumentRenderContext context)
     {
-        BuildBrandHeader(sheet, compact: true);
+        BuildBrandHeader(sheet, context, compact: true);
 
         var continuation = sheet.Range("A4:H4").Merge();
         continuation.Value = $"{document.Title} {document.Number} — continued";
@@ -154,7 +157,7 @@ internal static class SalesXlsxRenderer
         return 6;
     }
 
-    internal static void BuildBrandHeader(IXLWorksheet sheet, bool compact, int lastColumn = 8)
+    internal static void BuildBrandHeader(IXLWorksheet sheet, DocumentRenderContext context, bool compact, int lastColumn = 8)
     {
         // The official raster logo is inserted by ContractXlsxPdfScaleExporter
         // after final column-width normalization. Keep this merged range empty so
@@ -162,14 +165,14 @@ internal static class SalesXlsxRenderer
         sheet.Range("A1:C2").Merge().Clear(XLClearOptions.Contents);
 
         var company = sheet.Range(1, 4, 1, lastColumn).Merge();
-        company.Value = "Baoding Forlinx Embedded Technology Co., Ltd";
+        company.Value = context.CompanyName;
         company.Style.Font.Bold = true;
         company.Style.Font.FontSize = compact ? 8.6 : 10.2;
         company.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         company.Style.Alignment.Vertical = XLAlignmentVerticalValues.Bottom;
 
         var tagline = sheet.Range(2, 4, 2, lastColumn).Merge();
-        tagline.Value = "Trusted Designer & Manufacturer of System on Module";
+        tagline.Value = context.Tagline;
         tagline.Style.Font.Italic = true;
         tagline.Style.Font.FontSize = 7.1;
         tagline.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
@@ -363,7 +366,7 @@ internal static class SalesXlsxRenderer
         return row + 1;
     }
 
-    internal static int BuildFooter(IXLWorksheet sheet, int row, int pageNumber, int pageCount, int lastColumn = 8)
+    internal static int BuildFooter(IXLWorksheet sheet, int row, int pageNumber, int pageCount, DocumentRenderContext context, int lastColumn = 8)
     {
         row = PadToHeight(sheet, row, FooterTopHeight);
 
@@ -373,25 +376,25 @@ internal static class SalesXlsxRenderer
 
         var leftLines = new[]
         {
-            "Baoding Forlinx Embedded Technology Co., Ltd",
-            "2699 Xiangyang North Street",
-            "071000 Baoding",
-            "China"
+            context.CompanyName,
+            context.Street,
+            context.PostalCity,
+            context.Country
         };
         var labels = new[] { "Bank Name:", "Bank Address:", "Bank Account:", "Swift Code:" };
         var values = new[]
         {
-            "China Construction Bank",
-            "345 Longxing West Rd, Baoding, China",
-            "1301 4600 6002 2010 0241",
-            "PCBCCNBJ"
+            context.Bank?.Name ?? string.Empty,
+            context.Bank?.Address ?? string.Empty,
+            context.Bank?.AccountNumber ?? string.Empty,
+            context.Bank?.SwiftCode ?? string.Empty
         };
 
         var footerStart = row;
         for (var index = 0; index < 4; index++)
         {
             sheet.Range(row + index, 1, row + index, 3).Merge().Value = leftLines[index];
-            sheet.Range(row + index, 4, row + index, 5).Merge().Value = labels[index];
+            sheet.Range(row + index, 4, row + index, 5).Merge().Value = context.Bank is null ? string.Empty : labels[index];
             sheet.Range(row + index, 6, row + index, lastColumn).Merge().Value = values[index];
             sheet.Range(row + index, 4, row + index, 5).Style.Font.Bold = true;
             sheet.Row(row + index).Height = 10.5;

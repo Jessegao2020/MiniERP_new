@@ -11,6 +11,9 @@ public static class PackingListXlsxExporter
     private static readonly double[] Widths = { 7, 5, 13, 6, 6, 6, 6.5, 6.5, 7.5 };
 
     public static void Export(PackingList packing, Stream output)
+        => Export(packing, DocumentRenderContext.Legacy, output);
+
+    public static void Export(PackingList packing, DocumentRenderContext context, Stream output)
     {
         if (packing.Items.Count == 0 || packing.Packages.Count == 0)
             throw new InvalidOperationException("A packing list requires goods and package rows before export.");
@@ -22,7 +25,7 @@ public static class PackingListXlsxExporter
             var sheet = workbook.Worksheets.Add($"Page {pages.Count + 1}");
             for (var c = 1; c <= Widths.Length; c++) sheet.Column(c).Width = Widths[c - 1];
             sheet.Columns(10, 12).Hide(); // formula helpers outside the print area
-            SalesXlsxRenderer.BuildBrandHeader(sheet, compact: false, lastColumn: LastColumn);
+            SalesXlsxRenderer.BuildBrandHeader(sheet, context, compact: false, lastColumn: LastColumn);
             var title = sheet.Range("A4:I4").Merge();
             title.Value = "Packing List";
             title.Style.Font.Bold = true;
@@ -146,11 +149,11 @@ public static class PackingListXlsxExporter
                 note.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
                 p.Sheet.Row(p.Row++).Height = 18;
             }
-            SalesXlsxRenderer.BuildFooter(p.Sheet, p.Row, i + 1, pages.Count, LastColumn);
+            var footerRow = SalesXlsxRenderer.BuildFooter(p.Sheet, p.Row, i + 1, pages.Count, context, LastColumn) - 4;
             var used = p.Sheet.RangeUsed();
             if (used is not null) used.Style.Font.FontName = "DejaVu Sans";
-            XlsxPageLayout.AlignFooterBankLabels(p.Sheet);
-            XlsxPageLayout.ApplyOfficialLogo(p.Sheet);
+            XlsxPageLayout.AlignFooterBankLabels(p.Sheet, footerRow);
+            XlsxPageLayout.ApplyOfficialLogo(p.Sheet, context);
             XlsxPageLayout.ConfigurePrint(p.Sheet, "I");
         }
         XlsxPageLayout.SaveActualSize(workbook, output);

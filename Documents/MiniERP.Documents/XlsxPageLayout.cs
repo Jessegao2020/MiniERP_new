@@ -19,38 +19,39 @@ internal static class XlsxPageLayout
     private const double FirstPageSpacingReduction = 38d;
     private const double FooterSeparatorTopHeight = 690d;
 
-    public static void Export(SalesXlsxDocument document, Stream output)
+    public static void Export(SalesXlsxDocument document, DocumentRenderContext context, Stream output)
     {
         using var intermediate = new MemoryStream();
-        SalesXlsxRenderer.Export(document, intermediate);
+        var footerRows = SalesXlsxRenderer.Export(document, context, intermediate);
         intermediate.Position = 0;
 
         using var workbook = new XLWorkbook(intermediate);
         for (var sheetIndex = 1; sheetIndex <= workbook.Worksheets.Count; sheetIndex++)
         {
             var sheet = workbook.Worksheet(sheetIndex);
+            var footerRow = footerRows[sheetIndex - 1];
 
             for (var column = 1; column <= 8; column++)
                 sheet.Column(column).Width *= ColumnWidthFactor;
 
             RemoveIntermediateItemRules(sheet);
-            AlignFooterBankLabels(sheet);
+            AlignFooterBankLabels(sheet, footerRow);
 
             if (sheetIndex == 1)
-                NormalizeFirstPageVerticalSpacing(sheet);
+                NormalizeFirstPageVerticalSpacing(sheet, footerRow);
 
             if (sheetIndex > 1)
             {
                 NormalizeContinuationHeader(sheet, document);
-                CompensateContinuationHeaderGrowth(sheet);
+                CompensateContinuationHeaderGrowth(sheet, footerRow);
             }
 
             // Insert the same official logo used by the approved Quotation PDF only
             // after final column normalization, otherwise image anchoring can be
             // distorted when the workbook is rescaled for WPS/Excel printing.
-            ApplyOfficialLogo(sheet);
+            ApplyOfficialLogo(sheet, context);
 
-            NormalizeFooterSeparatorPosition(sheet);
+            NormalizeFooterSeparatorPosition(sheet, footerRow);
 
             ConfigurePrint(sheet, "H");
         }
@@ -100,13 +101,17 @@ internal static class XlsxPageLayout
         normalized.CopyTo(output);
     }
 
-    internal static void ApplyOfficialLogo(IXLWorksheet sheet)
+    internal static void ApplyOfficialLogo(IXLWorksheet sheet, DocumentRenderContext context)
     {
         sheet.Range("A1:C2").Clear(XLClearOptions.Contents);
-        using var stream = new MemoryStream(DocumentBrandAssets.ForlinxLogoPng);
+        var bytes = context.GetLogoBytes();
+        if (bytes is null) return;
+        using var stream = new MemoryStream(bytes);
         var picture = sheet.AddPicture(stream);
 
-        const int width = 132;
+        var width = picture.OriginalHeight > 0
+            ? Math.Max(1, Math.Min(132, (int)Math.Floor(32d * picture.OriginalWidth / picture.OriginalHeight)))
+            : 132;
         var height = picture.OriginalWidth > 0
             ? Math.Max(1, (int)Math.Round(width * picture.OriginalHeight / (double)picture.OriginalWidth))
             : 32;
@@ -153,25 +158,17 @@ internal static class XlsxPageLayout
             sheet.Range(lastDetailRow, 1, lastDetailRow, 8).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
     }
 
-    internal static void AlignFooterBankLabels(IXLWorksheet sheet)
+    internal static void AlignFooterBankLabels(IXLWorksheet sheet, int footerRow)
     {
-        var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 1;
-        for (var row = 1; row <= lastRow; row++)
+        for (var offset = 0; offset < 4; offset++)
         {
-            if (!string.Equals(sheet.Cell(row, 4).GetString(), "Bank Name:", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            for (var offset = 0; offset < 4 && row + offset <= lastRow; offset++)
-            {
-                var label = sheet.Range(row + offset, 4, row + offset, 5);
-                label.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
-                label.Style.Alignment.Indent = 5;
-            }
-            break;
+            var label = sheet.Range(footerRow + offset, 4, footerRow + offset, 5);
+            label.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+            label.Style.Alignment.Indent = 5;
         }
     }
 
-    private static void NormalizeFirstPageVerticalSpacing(IXLWorksheet sheet)
+    private static void NormalizeFirstPageVerticalSpacing(IXLWorksheet sheet, int footerRow)
     {
         for (var row = 7; row <= 12; row++)
             sheet.Row(row).Height = 12;
@@ -196,7 +193,6 @@ internal static class XlsxPageLayout
             return;
         }
 
-        var footerRow = FindFooterCompanyRow(sheet);
         if (footerRow > 1)
             AddBlankSpaceBefore(sheet, footerRow - 1, FirstPageSpacingReduction);
     }
@@ -229,7 +225,7 @@ internal static class XlsxPageLayout
         sheet.Row(5).Height = 14;
     }
 
-    private static void CompensateContinuationHeaderGrowth(IXLWorksheet sheet)
+    private static void CompensateContinuationHeaderGrowth(IXLWorksheet sheet, int footerRow)
     {
         var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 1;
         var signatureRow = 0;
@@ -248,31 +244,12 @@ internal static class XlsxPageLayout
             return;
         }
 
-        var footerRow = FindFooterCompanyRow(sheet);
         if (footerRow > 0)
             ReduceBlankSpaceBefore(sheet, footerRow, ContinuationHeaderGrowth);
     }
 
-    private static int FindFooterCompanyRow(IXLWorksheet sheet)
+    private static void NormalizeFooterSeparatorPosition(IXLWorksheet sheet, int footerRow)
     {
-        var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 1;
-        var footerRow = 0;
-        for (var row = 1; row <= lastRow; row++)
-        {
-            if (string.Equals(
-                    sheet.Cell(row, 1).GetString(),
-                    "Baoding Forlinx Embedded Technology Co., Ltd",
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                footerRow = row;
-            }
-        }
-        return footerRow;
-    }
-
-    private static void NormalizeFooterSeparatorPosition(IXLWorksheet sheet)
-    {
-        var footerRow = FindFooterCompanyRow(sheet);
         if (footerRow <= 1)
             return;
 
