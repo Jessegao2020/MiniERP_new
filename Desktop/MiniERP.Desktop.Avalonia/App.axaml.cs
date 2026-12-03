@@ -4,6 +4,8 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
+using MiniERP.Domain;
 using MiniERP.Desktop.Infrastructure;
 using MiniERP.ApplicationLayer.Services;
 using MiniERP.Desktop.Views;
@@ -83,6 +85,22 @@ public partial class App : Application
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var catalog = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+        var applied = db.Database.GetAppliedMigrations().ToHashSet(StringComparer.Ordinal);
+        var legacyUpgrade = applied.Count > 0 && !applied.Contains(DatabaseStartupMigrator.CompanyProfileMigration);
         DatabaseStartupMigrator.Upgrade(db, catalog, DatabasePath, CatalogDatabasePath);
+
+        // Recover initialization after interruption only if there is an upgrade
+        // backup AND historical business data. A fresh empty install stays neutral.
+        var recoverLegacy = applied.Contains(DatabaseStartupMigrator.CompanyProfileMigration) &&
+            File.Exists(DatabaseStartupMigrator.CompanyProfileBackupPath(DatabasePath)) &&
+            (db.Customers.Any() || db.Quotations.Any() || db.Invoices.Any() || db.Contracts.Any() || db.PackingLists.Any());
+        var initial = legacyUpgrade || recoverLegacy ? CompanyProfileDefaults.ForUpgrade() : new CompanyProfile();
+        // Startup is synchronous. Run the async repository in its own scope
+        // off the UI thread rather than blocking an Avalonia continuation.
+        Task.Run(async () =>
+        {
+            using var companyScope = Services.CreateScope();
+            await companyScope.ServiceProvider.GetRequiredService<ICompanyProfileService>().InitializeAsync(initial);
+        }).GetAwaiter().GetResult();
     }
 }

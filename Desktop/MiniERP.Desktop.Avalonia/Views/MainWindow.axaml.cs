@@ -84,6 +84,7 @@ public partial class MainWindow : Window
     private void Contract_Click(object? sender, RoutedEventArgs e) => OpenContractList();
     private void System_Click(object? sender, RoutedEventArgs e) => OpenSystemSettings();
     private void User_Click(object? sender, RoutedEventArgs e) => OpenUserSettings();
+    private void Company_Click(object? sender, RoutedEventArgs e) => OpenCompanySettings();
 
     private void OpenArticleList()
     {
@@ -372,6 +373,13 @@ public partial class MainWindow : Window
         var view = new SystemSettingsView();
         view.Saved += (_, _) => RefreshOpenExchangeRates();
         AddWorkspace(key, "System", view);
+    }
+
+    private void OpenCompanySettings()
+    {
+        const string key = "company";
+        if (SelectExisting(key)) return;
+        AddWorkspace(key, "Company", new CompanySettingsView());
     }
 
     private void OpenUserSettings()

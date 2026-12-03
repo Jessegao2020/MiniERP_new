@@ -62,6 +62,7 @@
                 <Border Height="66" Padding="2,1"><StackPanel Orientation="Horizontal">
                     <Button Classes="ribbon" Click="System_Click"><StackPanel><TextBlock Classes="ribbonIcon" Text="⚙" /><TextBlock Classes="ribbonText" Text="System" /></StackPanel></Button>
                     <Button Classes="ribbon" Click="User_Click"><StackPanel><TextBlock Classes="ribbonIcon" Text="♙" /><TextBlock Classes="ribbonText" Text="User" /></StackPanel></Button>
+                    <Button Classes="ribbon" Click="Company_Click"><StackPanel><TextBlock Classes="ribbonIcon" Text="▤" /><TextBlock Classes="ribbonText" Text="Company" /></StackPanel></Button>
                 </StackPanel></Border>
             </TabItem>
         </TabControl>

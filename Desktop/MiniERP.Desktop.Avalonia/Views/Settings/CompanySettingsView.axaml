@@ -1,0 +1,109 @@
+<UserControl
+    x:Class="MiniERP.Desktop.Views.Settings.CompanySettingsView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid RowDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Margin="5" Spacing="5">
+            <Button Content="Save" Click="Save_Click" />
+            <Button Content="Reload" Click="Reload_Click" />
+            <Button Content="Preview PDF" Click="Preview_Click" />
+        </StackPanel>
+        <ScrollViewer Grid.Row="1">
+            <StackPanel x:Name="Editor" Margin="18,12" Spacing="12">
+                <TextBlock Text="Company Settings" FontSize="22" FontWeight="SemiBold" />
+                <TextBlock Text="Company information is saved in the ERP database. Preview uses the selected profile; existing sales document exports retain their legacy branding until historical snapshots are introduced."
+                           Opacity="0.75" TextWrapping="Wrap" />
+                <Border Padding="14" BorderThickness="1" BorderBrush="{DynamicResource ErpBorderBrush}" CornerRadius="4">
+                    <StackPanel x:Name="CompanyForm" Spacing="10">
+                        <TextBlock Text="Company Information" FontSize="16" FontWeight="SemiBold" />
+                        <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="8">
+                            <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Text="Company Name" />
+                            <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Text="Tagline" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Tagline, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Text="Street Address" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Street, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Postal Code" />
+                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding PostalCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="4" Grid.Column="0" VerticalAlignment="Center" Text="City" />
+                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding City, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="5" Grid.Column="0" VerticalAlignment="Center" Text="Country" />
+                            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Country, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="6" Grid.Column="0" VerticalAlignment="Center" Text="Website" />
+                            <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Website, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                        <TextBlock Text="Branding" FontSize="16" FontWeight="SemiBold" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Border Width="160" Height="64" BorderThickness="1" BorderBrush="{DynamicResource ErpBorderBrush}" Padding="6">
+                                <Image x:Name="LogoPreview" Stretch="Uniform" />
+                            </Border>
+                            <StackPanel Spacing="5">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Button Content="Import Logo" Click="ImportLogo_Click" />
+                                    <Button Content="Remove Logo" Click="RemoveLogo_Click" />
+                                </StackPanel>
+                                <CheckBox Content="Show logo on documents" IsChecked="{Binding ShowLogo, Mode=TwoWay}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Text="Show bank information on" FontWeight="SemiBold" />
+                        <WrapPanel>
+                            <CheckBox Margin="0,0,12,0" Content="Quotation" IsChecked="{Binding ShowBankOnQuotation, Mode=TwoWay}" />
+                            <CheckBox Margin="0,0,12,0" Content="Proforma Invoice" IsChecked="{Binding ShowBankOnProforma, Mode=TwoWay}" />
+                            <CheckBox Margin="0,0,12,0" Content="Invoice" IsChecked="{Binding ShowBankOnInvoice, Mode=TwoWay}" />
+                            <CheckBox Margin="0,0,12,0" Content="Contract" IsChecked="{Binding ShowBankOnContract, Mode=TwoWay}" />
+                            <CheckBox Content="Packing List" IsChecked="{Binding ShowBankOnPackingList, Mode=TwoWay}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border Padding="14" BorderThickness="1" BorderBrush="{DynamicResource ErpBorderBrush}" CornerRadius="4">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Bank Accounts" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock Text="One active default per currency. Review the beneficiary and currency of any imported legacy account before activating it. Save commits the company and all accounts together."
+                                   TextWrapping="Wrap" Opacity="0.75" />
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Button Content="New Account" Click="NewAccount_Click" />
+                            <Button Content="Remove Account" Click="RemoveAccount_Click" />
+                        </StackPanel>
+                        <Grid ColumnDefinitions="2*,3*" ColumnSpacing="12">
+                            <ListBox x:Name="AccountsList" MinHeight="230" SelectionChanged="Account_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="7">
+                                            <TextBlock Text="{Binding Label}" />
+                                            <TextBlock Opacity="0.65" Text="{Binding Currency}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <StackPanel Grid.Column="1" x:Name="AccountEditor" Spacing="8" IsEnabled="False">
+                                <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="8">
+                            <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Text="Account Label" />
+                            <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Label, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Text="Beneficiary Name" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Beneficiary, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Text="Currency (e.g. USD)" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Currency, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Text="Bank Name" />
+                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding BankName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="4" Grid.Column="0" VerticalAlignment="Center" Text="Bank Address" />
+                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding BankAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="5" Grid.Column="0" VerticalAlignment="Center" Text="Account No. / IBAN" />
+                            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding AccountNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="6" Grid.Column="0" VerticalAlignment="Center" Text="SWIFT / BIC" />
+                            <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding SwiftCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="7" Grid.Column="0" VerticalAlignment="Center" Text="Intermediary Bank" />
+                            <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding IntermediaryBank, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </Grid>
+                                <CheckBox Content="Active" IsChecked="{Binding IsActive, Mode=TwoWay}" />
+                                <CheckBox Content="Default account for this currency" IsChecked="{Binding IsDefault, Mode=TwoWay}" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="2" Padding="8,5" BorderThickness="1" BorderBrush="{DynamicResource ErpBorderBrush}" Background="{DynamicResource ErpStatusBrush}">
+            <TextBlock x:Name="StatusText" Text="Loading company profile..." TextWrapping="Wrap" />
+        </Border>
+    </Grid>
+</UserControl>
