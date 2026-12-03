@@ -11,7 +11,7 @@
         <ScrollViewer Grid.Row="1">
             <StackPanel x:Name="Editor" Margin="18,12" Spacing="12">
                 <TextBlock Text="Company Settings" FontSize="22" FontWeight="SemiBold" />
-                <TextBlock Text="Company information is saved in the ERP database. Preview uses the selected profile; existing sales document exports retain their legacy branding until historical snapshots are introduced."
+                <TextBlock Text="Company information is saved in the ERP database. New sales documents capture the saved company and default bank account when first saved. Existing documents retain their historical company information. Preview uses the current edit buffer."
                            Opacity="0.75" TextWrapping="Wrap" />
                 <Border Padding="14" BorderThickness="1" BorderBrush="{DynamicResource ErpBorderBrush}" CornerRadius="4">
                     <StackPanel x:Name="CompanyForm" Spacing="10">

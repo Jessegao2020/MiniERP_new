@@ -204,10 +204,12 @@ public partial class PackingListEditorView : UserControl
         if (file is null) return;
         try
         {
+            var branding = await SavedDocumentBranding.ResolveAsync(DocumentSourceType.PackingList, ViewModel.PackingList.Id);
             await using var stream = await file.OpenWriteAsync();
-            SalesDocumentPdfExporter.ExportPackingList(ViewModel.PackingList, stream);
+            if (stream.CanSeek) stream.SetLength(0);
+            SalesDocumentPdfExporter.ExportPackingList(ViewModel.PackingList, branding.Context, stream);
             await stream.FlushAsync();
-            ViewModel.SetStatusMessage("PDF exported.");
+            ViewModel.SetStatusMessage(branding.Status("PDF exported."));
         }
         catch (Exception ex) { ViewModel.SetStatusMessage($"PDF export failed: {ex.Message}"); }
     }
@@ -231,10 +233,12 @@ public partial class PackingListEditorView : UserControl
         if (file is null) return;
         try
         {
+            var branding = await SavedDocumentBranding.ResolveAsync(DocumentSourceType.PackingList, ViewModel.PackingList.Id);
             await using var stream = await file.OpenWriteAsync();
-            PackingListXlsxExporter.Export(ViewModel.PackingList, stream);
+            if (stream.CanSeek) stream.SetLength(0);
+            PackingListXlsxExporter.Export(ViewModel.PackingList, branding.Context, stream);
             await stream.FlushAsync();
-            ViewModel.SetStatusMessage("Editable XLSX exported.");
+            ViewModel.SetStatusMessage(branding.Status("Editable XLSX exported."));
         }
         catch (Exception ex) { ViewModel.SetStatusMessage($"XLSX export failed: {ex.Message}"); }
     }

@@ -219,10 +219,12 @@ public partial class InvoiceEditorView : UserControl
         if (file is null) return;
         try
         {
+            var branding = await SavedDocumentBranding.ResolveAsync(ViewModel.Invoice.Type == InvoiceType.Proforma ? DocumentSourceType.ProformaInvoice : DocumentSourceType.CommercialInvoice, ViewModel.Invoice.Id, ViewModel.Invoice.BankInformation);
             await using var stream = await file.OpenWriteAsync();
-            SalesDocumentPdfExporter.ExportInvoice(ViewModel.Invoice, stream);
+            if (stream.CanSeek) stream.SetLength(0);
+            SalesDocumentPdfExporter.ExportInvoice(ViewModel.Invoice, branding.Context, stream);
             await stream.FlushAsync();
-            ViewModel.SetStatusMessage("PDF exported.");
+            ViewModel.SetStatusMessage(branding.Status("PDF exported."));
         }
         catch (Exception ex) { ViewModel.SetStatusMessage($"PDF export failed: {ex.Message}"); }
     }
@@ -247,10 +249,12 @@ public partial class InvoiceEditorView : UserControl
         if (file is null) return;
         try
         {
+            var branding = await SavedDocumentBranding.ResolveAsync(ViewModel.Invoice.Type == InvoiceType.Proforma ? DocumentSourceType.ProformaInvoice : DocumentSourceType.CommercialInvoice, ViewModel.Invoice.Id, ViewModel.Invoice.BankInformation);
             await using var stream = await file.OpenWriteAsync();
-            SalesDocumentXlsxExporter.ExportInvoice(ViewModel.Invoice, stream);
+            if (stream.CanSeek) stream.SetLength(0);
+            SalesDocumentXlsxExporter.ExportInvoice(ViewModel.Invoice, branding.Context, stream);
             await stream.FlushAsync();
-            ViewModel.SetStatusMessage("Editable XLSX exported.");
+            ViewModel.SetStatusMessage(branding.Status("Editable XLSX exported."));
         }
         catch (Exception ex) { ViewModel.SetStatusMessage($"XLSX export failed: {ex.Message}"); }
     }

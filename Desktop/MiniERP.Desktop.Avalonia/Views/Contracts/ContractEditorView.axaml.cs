@@ -216,10 +216,12 @@ public partial class ContractEditorView : UserControl
 
         try
         {
+            var branding = await SavedDocumentBranding.ResolveAsync(DocumentSourceType.Contract, ViewModel.Contract.Id, ViewModel.Contract.BankInformation);
             await using var stream = await file.OpenWriteAsync();
-            ContractPdfExporter.Export(ViewModel.Contract, stream);
+            if (stream.CanSeek) stream.SetLength(0);
+            ContractPdfExporter.Export(ViewModel.Contract, branding.Context, stream);
             await stream.FlushAsync();
-            ViewModel.SetStatusMessage("PDF exported.");
+            ViewModel.SetStatusMessage(branding.Status("PDF exported."));
         }
         catch (Exception ex) { ViewModel.SetStatusMessage($"PDF export failed: {ex.Message}"); }
     }
@@ -249,10 +251,12 @@ public partial class ContractEditorView : UserControl
 
         try
         {
+            var branding = await SavedDocumentBranding.ResolveAsync(DocumentSourceType.Contract, ViewModel.Contract.Id, ViewModel.Contract.BankInformation);
             await using var stream = await file.OpenWriteAsync();
-            ContractXlsxPdfScaleExporter.Export(ViewModel.Contract, stream);
+            if (stream.CanSeek) stream.SetLength(0);
+            ContractXlsxPdfScaleExporter.Export(ViewModel.Contract, branding.Context, stream);
             await stream.FlushAsync();
-            ViewModel.SetStatusMessage("Editable XLSX exported.");
+            ViewModel.SetStatusMessage(branding.Status("Editable XLSX exported."));
         }
         catch (Exception ex) { ViewModel.SetStatusMessage($"XLSX export failed: {ex.Message}"); }
     }

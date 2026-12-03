@@ -657,10 +657,12 @@ public partial class QuotationEditorView : UserControl
         if (file is null) return;
         try
         {
+            var branding = await SavedDocumentBranding.ResolveAsync(DocumentSourceType.Quotation, ViewModel.Quotation.Id);
             await using var stream = await file.OpenWriteAsync();
-            QuotationPdfExporter.Export(ViewModel.Quotation, stream);
+            if (stream.CanSeek) stream.SetLength(0);
+            QuotationPdfExporter.Export(ViewModel.Quotation, branding.Context, stream);
             await stream.FlushAsync();
-            ViewModel.SetStatusMessage("PDF exported.");
+            ViewModel.SetStatusMessage(branding.Status("PDF exported."));
         }
         catch (Exception ex) { ViewModel.SetStatusMessage($"PDF export failed: {ex.Message}"); }
     }
@@ -698,10 +700,12 @@ public partial class QuotationEditorView : UserControl
         if (file is null) return;
         try
         {
+            var branding = await SavedDocumentBranding.ResolveAsync(DocumentSourceType.Quotation, ViewModel.Quotation.Id);
             await using var stream = await file.OpenWriteAsync();
-            SalesDocumentXlsxExporter.ExportQuotation(ViewModel.Quotation, stream);
+            if (stream.CanSeek) stream.SetLength(0);
+            SalesDocumentXlsxExporter.ExportQuotation(ViewModel.Quotation, branding.Context, stream);
             await stream.FlushAsync();
-            ViewModel.SetStatusMessage("Editable XLSX exported.");
+            ViewModel.SetStatusMessage(branding.Status("Editable XLSX exported."));
         }
         catch (Exception ex) { ViewModel.SetStatusMessage($"XLSX export failed: {ex.Message}"); }
     }

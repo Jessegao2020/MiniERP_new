@@ -11,6 +11,7 @@ using MiniERP.ApplicationLayer.Services;
 using MiniERP.Desktop.Views;
 using MiniERP.Infrastructure;
 using MiniERP.Infrastructure.Data;
+using MiniERP.Infrastructure.Repositories;
 
 namespace MiniERP.Desktop;
 
@@ -101,6 +102,8 @@ public partial class App : Application
         {
             using var companyScope = Services.CreateScope();
             await companyScope.ServiceProvider.GetRequiredService<ICompanyProfileService>().InitializeAsync(initial);
+            await companyScope.ServiceProvider.GetRequiredService<CompanySnapshotStore>()
+                .BackfillLegacyAsync(CompanyProfileDefaults.ForUpgrade());
         }).GetAwaiter().GetResult();
     }
 }
