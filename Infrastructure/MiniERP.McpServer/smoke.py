@@ -93,7 +93,9 @@ def run(directory):
                           {"articleId": b["id"], "quantity": 2}]}
         def count():
             return client.call("get_customer_quotations", {"customerId": customer["id"]})["totalMatches"]
+        client.call("preview_quotation", dict(args, customerId=2147483647), fail=True)
         client.call("preview_quotation", dict(args, items=[]), fail=True)
+        client.call("preview_quotation", dict(args, items=[{"articleId": a["id"], "quantity": -1}]), fail=True)
         client.call("preview_quotation", dict(args, items=[{"articleId": 2147483647, "quantity": 1}]), fail=True)
         client.call("create_quotation", {"previewId": "not-a-token", "confirmed": True}, fail=True)
         stale = client.call("preview_quotation", args)
@@ -105,8 +107,17 @@ def run(directory):
         assert count() == 0
         with sqlite3.connect(directory / "catalog.db") as db:
             db.execute("UPDATE Articles SET Price = ? WHERE Id = ?", ("700", a["id"]))
-        preview = client.call("preview_quotation", args)
+        fx_preview = client.call("preview_quotation", args)
+        settings_path = directory / "settings.json"
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        settings["CnyPerUsd"] = 8
+        settings_path.write_text(json.dumps(settings), encoding="utf-8")
+        client.call("create_quotation", {"previewId": fx_preview["previewId"], "confirmed": True}, fail=True)
         assert count() == 0
+        settings["CnyPerUsd"] = 7
+        settings_path.write_text(json.dumps(settings), encoding="utf-8")
+        preview = client.call("preview_quotation", args)
+        assert count() == 0 and not (directory / "mcp-exports").exists()
         token = preview["previewId"]
         client.call("create_quotation", {"previewId": token, "confirmed": False}, fail=True)
         assert count() == 0

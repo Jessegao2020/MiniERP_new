@@ -7,9 +7,10 @@ internal static class StartupFailureReporter
     /// <summary>Best-effort local diagnostic log; never writes the database itself.</summary>
     public static string Write(Exception error)
     {
-        var logPath = Path.Combine(AppDataPaths.GetDataDirectory(), "startup-error.log");
+        var logPath = "(startup log unavailable)";
         try
         {
+            logPath = Path.Combine(AppDataPaths.GetDataDirectory(), "startup-error.log");
             File.AppendAllText(logPath,
                 $"[{DateTimeOffset.Now:O}] MiniERP startup failure" + Environment.NewLine +
                 error + Environment.NewLine + Environment.NewLine,

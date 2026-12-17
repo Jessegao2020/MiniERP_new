@@ -149,10 +149,14 @@ public sealed class QuotationTools
         if (quotationId <= 0) throw new ArgumentOutOfRangeException(nameof(quotationId));
         await using var scope = scopeFactory.CreateAsyncScope();
         var sp = scope.ServiceProvider;
+        // Read the quotation and saved company snapshot consistently even if
+        // the desktop is editing the same document in another process.
+        await using var tx = await sp.GetRequiredService<ApplicationDbContext>().Database.BeginTransactionAsync();
         var q = await sp.GetRequiredService<IQuotationService>().GetQuotationByIdAsync(quotationId)
             ?? throw new InvalidOperationException("Quotation not found.");
         var data = await sp.GetRequiredService<ICompanySnapshotReader>().GetAsync(DocumentSourceType.Quotation, quotationId);
         var render = SavedDocumentRender.From(data);
+        await tx.CommitAsync();
         var dir = Path.Combine(sessions.Directory, "mcp-exports", $"quote-{quotationId}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         var pdf = Path.Combine(dir, "quotation.pdf");

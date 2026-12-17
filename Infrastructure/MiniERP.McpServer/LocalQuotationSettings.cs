@@ -9,6 +9,7 @@ internal static class LocalQuotationSettings
 {
     private sealed class Settings
     {
+        public Settings() { }
         public decimal? CnyPerUsd { get; set; }
         public int DefaultValidityDays { get; set; } = 30;
         public QuotationPolicy? QuotationPolicy { get; set; }
