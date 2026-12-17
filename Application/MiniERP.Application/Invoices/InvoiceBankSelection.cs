@@ -13,8 +13,11 @@ public sealed record InvoiceBankSelection(IReadOnlyList<InvoiceBankOption> Optio
     public bool IsDraftReview { get; init; }
     public bool Finalizing { get; init; }
     public bool DestinationChanged { get; init; }
+    public Guid? SuggestedSourceAccountId { get; init; }
+    public bool HasCompany { get; init; }
+    public bool ReviewingSavedPayment { get; init; }
 }
 
 /// <summary>Only new invoices can opt in. Stored state is authoritative for later edits.</summary>
 public sealed record InvoicePaymentEdit(bool KeepDraft, string OptionsStamp,
-    bool KeepSavedBank = false, string? SavedStamp = null);
+    bool KeepSavedBank = false, string? SavedStamp = null, bool ReviewExisting = false);

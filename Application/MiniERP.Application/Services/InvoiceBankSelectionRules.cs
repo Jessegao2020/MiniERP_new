@@ -5,11 +5,13 @@ using MiniERP.Domain;
 
 namespace MiniERP.ApplicationLayer.Services;
 
+public sealed record PaymentSource(DocumentSourceType Kind, int Id, CompanySnapshot? Snapshot, string? Manual);
+
 /// <summary>Shared rules for draft review and the authoritative first-save capture.</summary>
 public static class InvoiceBankSelectionRules
 {
     public static (InvoiceBankSelection Selection, CompanyBankSnapshot? Bank) Resolve(
-        CompanyProfile? profile, InvoiceType type, string documentCurrency, Invoice? sourceProforma,
+        CompanyProfile? profile, InvoiceType type, string documentCurrency, PaymentSource? source,
         Guid? selectedAccountId, string? bankInformation)
     {
         var kind = type switch
@@ -18,8 +20,6 @@ public static class InvoiceBankSelectionRules
             InvoiceType.Commercial => DocumentSourceType.CommercialInvoice,
             _ => throw new InvalidOperationException("Unsupported invoice type.")
         };
-        if (sourceProforma is not null && (sourceProforma.Type != InvoiceType.Proforma || type != InvoiceType.Commercial))
-            throw new InvalidOperationException("Payment destination comparison requires a PI and a commercial invoice.");
         var currency = CompanySnapshotRules.Currency(documentCurrency);
         // Do not broaden the current invoice currency set just because company settings
         // can store three-letter ISO currencies outside it.
@@ -51,31 +51,55 @@ public static class InvoiceBankSelectionRules
         if (selectedAccountId is not null)
             ValidateBeneficiary(bank, profile!.Name, showsBank, hasManual);
 
-        var effectiveTarget = EffectivePayment(bank, bankInformation, showsBank, legacy: false);
-        Payment? effectiveSource = null;
-        string? token = null;
-        if (sourceProforma is not null)
+        var comparison = Compare(source, kind, currency, profile?.CompanyId, bank, bankInformation, showsBank);
+        return (comparison with
         {
-            var snapshot = sourceProforma.CompanySnapshotJson is { } json ? CompanySnapshotRules.Parse(json) : null;
-            effectiveSource = EffectivePayment(snapshot?.Bank, sourceProforma.BankInformation,
-                snapshot?.ShowBank == true, snapshot?.LegacyReconstruction == true);
-            if (effectiveSource != effectiveTarget)
-            {
-                // The confirmation is an acknowledgement of this exact preview, not
-                // an authorization primitive. Hash unmasked values, not display labels.
-                var review = JsonSerializer.SerializeToUtf8Bytes(new
-                {
-                    SourceId = sourceProforma.Id, CompanyId = profile?.CompanyId, Type = type,
-                    Currency = currency, Source = effectiveSource, Target = effectiveTarget
-                });
-                token = Convert.ToHexString(SHA256.HashData(review));
-            }
-        }
+            Options = options,
+            HasCompany = !string.IsNullOrWhiteSpace(profile?.Name),
+            SuggestedSourceAccountId = showsBank && !hasManual
+                ? EligibleSourceBank(profile, source, currency)?.AccountId : null,
+            OptionsStamp = OptionsStamp(profile, type, currency)
+        }, bank);
+    }
 
-        return (new InvoiceBankSelection(options, effectiveTarget.Bank is null ? null : bank?.AccountId,
-            token is not null, effectiveSource is null ? "" : Display(effectiveSource),
-            Display(effectiveTarget), token, hasManual, showsBank)
-            { OptionsStamp = OptionsStamp(profile, type, currency) }, bank);
+    public static CompanyBankSnapshot? EligibleSourceBank(CompanyProfile? profile, PaymentSource? source, string currency)
+    {
+        if (source?.Snapshot is not { LegacyReconstruction: false, ShowBank: true, Bank: { } bank } saved ||
+            !string.IsNullOrWhiteSpace(source.Manual) || profile is null || saved.CompanyId != profile.CompanyId ||
+            saved.Name != profile.Name || bank.Currency != currency || saved.Currency != currency)
+            return null;
+        return profile.BankAccounts.Any(a => a.IsActive && CompanySnapshotRules.FreezeBank(a) == bank) ? bank : null;
+    }
+
+    public static InvoiceBankSelection Compare(PaymentSource? source, DocumentSourceType kind,
+        string currency, Guid? companyId, CompanyBankSnapshot? bank, string? manual, bool show, bool legacy = false)
+    {
+        var old = source?.Snapshot;
+        var from = source is null ? null : EffectivePayment(old?.Bank, source.Manual,
+            old?.ShowBank == true, old?.LegacyReconstruction == true);
+        var to = EffectivePayment(bank, manual, show, legacy);
+        var changed = from is not null && from != to;
+        var token = changed ? Stamp(new { SourceKind = source!.Kind, SourceId = source.Id,
+            old?.CompanyId, TargetCompany = companyId, kind, currency, From = from, To = to }) : null;
+        return new InvoiceBankSelection([], to.Bank is null ? null : bank?.AccountId, changed,
+            from is null ? "" : Display(from), Display(to), token, to.Manual is not null, show)
+            { DestinationChanged = changed };
+    }
+
+    public static (InvoiceBankSelection Selection, CompanySnapshot Snapshot) ReviewStandard(
+        CompanyProfile? profile, Invoice stored, Invoice proposed)
+    {
+        var old = CompanySnapshotRules.Parse(stored.CompanySnapshotJson!);
+        if (old.PaymentState != InvoicePaymentState.Standard || old.InvoiceBankSelectionExplicit ||
+            stored.Type != proposed.Type || stored.Id != proposed.Id)
+            throw new InvalidOperationException("Payment information and currency are locked for this invoice.");
+        var next = CompanySnapshotRules.ChangeCurrency(old, profile, proposed.Currency);
+        var kind = stored.Type == InvoiceType.Proforma ? DocumentSourceType.ProformaInvoice : DocumentSourceType.CommercialInvoice;
+        var review = Compare(new PaymentSource(kind, stored.Id, old, stored.BankInformation),
+            kind, next.Currency, next.CompanyId, next.Bank, proposed.BankInformation, next.ShowBank, next.LegacyReconstruction);
+        if (review.RequiresConfirmation && !old.LegacyReconstruction)
+            ValidateBeneficiary(next.Bank, next.Name, next.ShowBank, review.UsesManualBankInformation);
+        return (review with { ReviewingSavedPayment = true }, next);
     }
 
     private static string Stamp(object value) =>

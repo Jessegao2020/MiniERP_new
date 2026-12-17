@@ -42,8 +42,8 @@ public static class CompanySnapshotRules
     {
         currency = Currency(currency);
         if (old.Currency == currency) return old;
-        if (old.InvoiceBankSelectionExplicit)
-            throw new InvalidOperationException("Currency is locked after the first save of an invoice with a selected bank account. Create a new document to change the payment destination.");
+        if (old.InvoiceBankSelectionExplicit || old.PaymentState == InvoicePaymentState.Locked)
+            throw new InvalidOperationException("Payment and currency are locked for this invoice. Create a new document to change the payment destination.");
         var sameCompany = current is not null && current.CompanyId == old.CompanyId &&
             string.Equals(current.Name, old.Name, StringComparison.Ordinal);
         return old with { Currency = currency, Bank = sameCompany ? SelectDefault(current, currency) : null };
@@ -62,5 +62,6 @@ public static class CompanySnapshotRules
 
 public interface ICompanySnapshotReader
 {
+    Task<MiniERP.ApplicationLayer.Invoices.InvoiceBankSelection> ReviewContractAsync(Contract contract);
     Task<CompanySnapshotRenderData> GetAsync(DocumentSourceType kind, int id);
 }

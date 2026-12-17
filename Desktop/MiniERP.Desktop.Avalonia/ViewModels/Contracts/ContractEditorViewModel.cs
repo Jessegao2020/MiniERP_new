@@ -236,13 +236,22 @@ public sealed class ContractEditorViewModel : INotifyPropertyChanged
 
     public bool TryPrepareForExport() => TryPrepareDocument(requireItems: true);
 
-    public async Task<bool> SaveAsync()
+    private bool _saving;
+    public async Task<bool> SaveAsync(Func<MiniERP.ApplicationLayer.Invoices.InvoiceBankSelection, Task<bool>> confirmPayment)
     {
-        if (!TryPrepareDocument(requireItems: false)) return false;
+        if (_saving || !TryPrepareDocument(requireItems: false)) return false;
+        _saving = true;
         try
         {
             using var scope = App.Services.CreateScope();
             var workflow = scope.ServiceProvider.GetRequiredService<IContractWorkflow>();
+            var review = await scope.ServiceProvider.GetRequiredService<ICompanySnapshotReader>().ReviewContractAsync(Contract);
+            if (review.RequiresConfirmation && !await confirmPayment(review))
+            {
+                Status = "Save cancelled. No changes were written.";
+                return false;
+            }
+            Contract.PaymentConfirmationToken = review.ConfirmationToken;
             var error = await workflow.SavePreparedAsync(Contract, IsNew, SelectedCustomerContact?.Id);
             if (error is not null) { Status = error; return false; }
             IsNew = false;
@@ -254,6 +263,7 @@ public sealed class ContractEditorViewModel : INotifyPropertyChanged
             return true;
         }
         catch (Exception ex) { Status = $"Save failed: {ex.Message}"; return false; }
+        finally { Contract.PaymentConfirmationToken = null; _saving = false; }
     }
 
     public async Task<bool> DeleteAsync()

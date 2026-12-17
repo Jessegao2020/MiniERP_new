@@ -36,9 +36,10 @@ public sealed class InvoiceRepository : Repository<Invoice>, IInvoiceRepository
         => UpdateCoreAsync(invoice, selectedId, token, edit);
 
     public Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
-        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation)
+        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation,
+        DocumentSourceType sourceType = DocumentSourceType.ProformaInvoice)
         => new CompanySnapshotStore(_context).GetInvoiceBankSelectionAsync(type, currency, sourceProformaId,
-            selectedAccountId, bankInformation);
+            selectedAccountId, bankInformation, sourceType);
 
     public override Task<Invoice> AddAsync(Invoice entity) => AddWithBankSelectionAsync(entity, null, null);
 
@@ -78,7 +79,7 @@ public sealed class InvoiceRepository : Repository<Invoice>, IInvoiceRepository
         var store = new CompanySnapshotStore(_context);
         var kind = existing.Type == InvoiceType.Proforma ? DocumentSourceType.ProformaInvoice : DocumentSourceType.CommercialInvoice;
         var snapshot = existing.CompanySnapshotJson is { } json ? CompanySnapshotRules.Parse(json) : null;
-        if (snapshot?.PaymentState == InvoicePaymentState.Draft || edit is not null)
+        if (snapshot?.PaymentState == InvoicePaymentState.Draft || edit is { ReviewExisting: false })
         {
             if (edit is null || snapshot?.PaymentState != InvoicePaymentState.Draft)
                 throw new InvalidOperationException("Only a saved payment draft can use the payment review workflow.");
@@ -98,6 +99,14 @@ public sealed class InvoiceRepository : Repository<Invoice>, IInvoiceRepository
             if ((existing.Currency != invoice.Currency || manualChanged) &&
                 await new DocumentCurrencyGuard(_context).HasDownstreamAsync(kind, invoice.Id))
                 throw new InvalidOperationException("Cannot change currency or payment: this invoice has downstream sales documents.");
+            if (snapshot is not null && (manualChanged || existing.Currency != invoice.Currency || edit is not null))
+            {
+                var request = edit ?? new InvoicePaymentEdit(false, "", SavedStamp: InvoiceBankSelectionRules.SavedStamp(existing),
+                    ReviewExisting: true);
+                var review = await store.ReviewPaymentAsync(existing, invoice, selectedId, request);
+                if (review.Selection.ConfirmationToken != token)
+                    throw new InvalidOperationException("Review and confirm the current payment before saving.");
+            }
             await store.PreserveOnUpdateAsync(existing, invoice);
         }
         CopyHeader(invoice, existing);

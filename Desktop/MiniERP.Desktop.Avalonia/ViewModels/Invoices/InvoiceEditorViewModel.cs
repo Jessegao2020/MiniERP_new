@@ -33,6 +33,8 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
     private string? _savedStamp;
     private CompanySnapshot? _savedSnapshot;
     private bool _keepPaymentDraft;
+    private bool _draftInitialized;
+    private string? _savedManual;
     public bool IsPaymentDraft => _savedSnapshot?.PaymentState == InvoicePaymentState.Draft;
     public bool CanEditPayment => IsNew || IsPaymentDraft;
     public bool KeepPaymentDraft
@@ -48,19 +50,12 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
     }
 
     public string DraftNotice => KeepPaymentDraft
-        ? "Payment draft. To export or convert, clear this option and save to lock payment and currency."
+        ? "Save keeps payment editable. Export or conversion asks you to finalize payment and currency."
         : IsPaymentDraft ? "Saving will permanently lock payment and currency."
-        : "Enable before the first save to allow later changes to the bank account.";
+        : "With a configured company, saving now locks payment and currency. Select draft to keep editing.";
     public string SavedPayment => _savedSnapshot is null ? "" :
         "Saved payment: " + _savedDisplay + (IsPaymentDraft ? " (draft)" : "");
     private string _savedDisplay = "";
-
-    public bool CanUseDocument()
-    {
-        if (!KeepPaymentDraft && !IsPaymentDraft) return true;
-        Status = "Finalize payment first. In Price / Terms, clear the payment draft option and save.";
-        return false;
-    }
 
     public sealed record InvoiceBankChoice(Guid? AccountId, string Display, bool Preserve = false)
     {
@@ -244,6 +239,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         try
         {
             _savedSnapshot = CompanySnapshotRules.Parse(saved.CompanySnapshotJson);
+            _savedManual = saved.BankInformation;
             _savedDisplay = InvoiceBankSelectionRules.SavedDisplay(_savedSnapshot, saved.BankInformation);
             _savedStamp = InvoiceBankSelectionRules.SavedStamp(saved);
             KeepPaymentDraft = IsPaymentDraft;
@@ -306,9 +302,16 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         {
             using var scope = App.Services.CreateScope();
             var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
-            var selection = await workflow.GetBankSelectionAsync(Invoice.Type, currency);
+            var selection = await workflow.GetBankSelectionAsync(Invoice.Type, currency,
+                IsNew ? Invoice.SourceDocumentId : null, bankInformation: Invoice.BankInformation,
+                sourceType: Invoice.SourceDocumentType);
             if (request != _bankOptionsRequest || !CanEditPayment || currency != Currency) return;
 
+            if (IsNew && !_draftInitialized)
+            {
+                _draftInitialized = true;
+                KeepPaymentDraft = selection.HasCompany;
+            }
             _optionsStamp = selection.OptionsStamp;
             if (IsPaymentDraft && _savedSnapshot?.Currency == currency)
                 BankChoices.Add(new InvoiceBankChoice(null, "Keep saved payment · " + _savedDisplay, true));
@@ -324,8 +327,10 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
                     BankChoices.Add(new InvoiceBankChoice(option.AccountId,
                         BankChoiceCaption(option.Label, option.BankName, option.MaskedAccountNumber)));
 
-            SelectedBankChoice = previous is null ? BankChoices.FirstOrDefault() :
-                BankChoices.FirstOrDefault(choice => choice.AccountId == previous.AccountId && choice.Preserve == previous.Preserve);
+            var suggested = selection.SuggestedSourceAccountId;
+            SelectedBankChoice = previous is null
+                ? (suggested.HasValue ? BankChoices.FirstOrDefault(c => c.AccountId == suggested) : BankChoices.FirstOrDefault())
+                : BankChoices.FirstOrDefault(choice => choice.AccountId == previous.AccountId && choice.Preserve == previous.Preserve);
             _bankOptionsReady = true;
             OnPropertyChanged(nameof(CanChooseBankAccount));
             OnPropertyChanged(nameof(BankSelectionNotice));
@@ -381,7 +386,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
 
     public bool TryPrepareForExport() => TryPrepareDocument(requireItems: true);
 
-    public async Task<bool> SaveAsync(Func<InvoiceBankSelection, Task<bool>> confirmBankChange)
+    public async Task<bool> SaveAsync(Func<InvoiceBankSelection, Task<bool>> confirmBankChange, bool finalize = false)
     {
         if (_saving) return false;
         if (CanEditPayment && (!_bankOptionsReady || SelectedBankChoice is null))
@@ -402,15 +407,24 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
             var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
             var choice = CanEditPayment ? SelectedBankChoice : null;
             var selectedBankId = choice?.AccountId;
-            var edit = choice is null ? null : new InvoicePaymentEdit(KeepPaymentDraft, _optionsStamp,
+            var edit = choice is null ? null : new InvoicePaymentEdit(KeepPaymentDraft && !finalize, _optionsStamp,
                 choice.Preserve, IsPaymentDraft ? _savedStamp : null);
             InvoiceBankSelection? comparison = null;
             if (IsPaymentDraft && edit is not null)
                 comparison = await workflow.ReviewPaymentAsync(Invoice, selectedBankId, edit);
-            else if (IsNew && Invoice.Type == InvoiceType.Commercial &&
-                Invoice.SourceDocumentType == DocumentSourceType.ProformaInvoice && Invoice.SourceDocumentId is > 0)
+            else if (IsNew)
+            {
                 comparison = await workflow.GetBankSelectionAsync(Invoice.Type, Currency,
-                    Invoice.SourceDocumentId, selectedBankId, Invoice.BankInformation);
+                    Invoice.SourceDocumentId, selectedBankId, Invoice.BankInformation, Invoice.SourceDocumentType);
+                if (edit is { KeepDraft: false } && comparison.HasCompany)
+                    comparison = comparison with { Finalizing = true, RequiresConfirmation = true };
+            }
+            else if (!IsNew && !HasLockedBankSelection && _savedSnapshot is not null &&
+                (Currency != _savedSnapshot.Currency || (_savedManual ?? "").Trim() != (Invoice.BankInformation ?? "").Trim()))
+            {
+                edit = new InvoicePaymentEdit(false, "", SavedStamp: _savedStamp, ReviewExisting: true);
+                comparison = await workflow.ReviewPaymentAsync(Invoice, null, edit);
+            }
 
             if (comparison?.RequiresConfirmation == true && !await confirmBankChange(comparison))
             {

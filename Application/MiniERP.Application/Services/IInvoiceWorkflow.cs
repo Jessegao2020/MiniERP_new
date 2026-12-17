@@ -10,7 +10,8 @@ public interface IInvoiceWorkflow
     Task<InvoiceBankSelection> ReviewPaymentAsync(Invoice invoice, Guid? selectedId, InvoicePaymentEdit edit);
 
     Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
-        int? sourceProformaId = null, Guid? selectedAccountId = null, string? bankInformation = null);
+        int? sourceProformaId = null, Guid? selectedAccountId = null, string? bankInformation = null,
+        DocumentSourceType sourceType = DocumentSourceType.ProformaInvoice);
     Task<InvoiceDetailDto> ConvertAsync(DocumentSourceType sourceType, int sourceId, InvoiceType targetType,
         Guid? selectedBankAccountId = null, string? bankConfirmationToken = null);
     Task<InvoiceDetailDto?> GetDetailAsync(int id);

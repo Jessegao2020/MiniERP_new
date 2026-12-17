@@ -213,11 +213,10 @@ public partial class InvoiceEditorView : UserControl
 
     private async void ExportPdf_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ViewModel.CanUseDocument()) return;
         if (!EnsurePositionEditorCommitted()) return;
         if (!ViewModel.TryPrepareForExport()) return;
         // Like Quotation: never export a document that has not been persisted.
-        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync, finalize: true)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         var topLevel = TopLevel.GetTopLevel(this);
@@ -244,11 +243,10 @@ public partial class InvoiceEditorView : UserControl
 
     private async void ExportXlsx_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ViewModel.CanUseDocument()) return;
         if (!EnsurePositionEditorCommitted()) return;
         if (!ViewModel.TryPrepareForExport()) return;
         // Like Quotation: never export a document that has not been persisted.
-        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync, finalize: true)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         var topLevel = TopLevel.GetTopLevel(this);
@@ -277,14 +275,13 @@ public partial class InvoiceEditorView : UserControl
 
     private async void CreateCommercial_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ViewModel.CanUseDocument()) return;
         if (ViewModel.Invoice.Type != InvoiceType.Proforma || _openingCommercialDraft) return;
         if (!EnsurePositionEditorCommitted()) return;
         _openingCommercialDraft = true;
         CreateCommercialButton.IsEnabled = false;
         try
         {
-            if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
+            if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync, finalize: true)) return;
             _dirtyMonitor.MarkClean();
             Saved?.Invoke(this, EventArgs.Empty);
             if (CreateCommercialRequested is { } create)
@@ -300,9 +297,8 @@ public partial class InvoiceEditorView : UserControl
 
     private async void CreatePackingList_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ViewModel.CanUseDocument()) return;
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync, finalize: true)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         CreatePackingListRequested?.Invoke(ViewModel.Invoice);
@@ -310,9 +306,8 @@ public partial class InvoiceEditorView : UserControl
 
     private async void CreateContract_Click(object? sender, RoutedEventArgs e)
     {
-        if (!ViewModel.CanUseDocument()) return;
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
+        if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync, finalize: true)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         CreateContractRequested?.Invoke(ViewModel.Invoice);
@@ -325,23 +320,24 @@ public partial class InvoiceEditorView : UserControl
     {
         var sameSummary = string.Equals(comparison.SourcePaymentDisplay,
             comparison.TargetPaymentDisplay, StringComparison.Ordinal);
-        if (comparison.IsDraftReview)
+        if (comparison.IsDraftReview || comparison.Finalizing)
         {
             var warning = sameSummary && comparison.DestinationChanged
                 ? "Payment details differ despite matching summaries. Cancel and verify them if unsure.\n\n" : "";
             return ConfirmationDialog.ShowAsync(this, comparison.Finalizing ? "Finalize payment" : "Change draft payment",
-                $"Saved: {comparison.SourcePaymentDisplay}\nProposed: {comparison.TargetPaymentDisplay}\n\n" +
+                (comparison.SourcePaymentDisplay.Length == 0 ? "" : $"Previous: {comparison.SourcePaymentDisplay}\n") +
+                $"Proposed: {comparison.TargetPaymentDisplay}\n\n" +
                 warning + (comparison.Finalizing
-                    ? "Save and permanently lock payment and currency? You can then export or convert this document."
+                    ? "Save and permanently lock payment and currency? This takes effect before any export or conversion."
                     : "Save these payment changes to the draft?"),
                 comparison.Finalizing ? "Finalize" : "Save draft", "Cancel", width: 540, height: warning.Length > 0 ? 350 : 300);
         }
         return ConfirmationDialog.ShowAsync(this, "Confirm payment destination",
-            $"This commercial invoice will carry different payment information from its source PI.\n\n" +
-            $"Source PI: {comparison.SourcePaymentDisplay}\n" +
-            $"Commercial invoice: {comparison.TargetPaymentDisplay}\n\n" +
+            (comparison.ReviewingSavedPayment ? "Payment information will change.\n\n" : "Payment differs from the source document.\n\n") +
+            $"Previous: {comparison.SourcePaymentDisplay}\n" +
+            $"Proposed: {comparison.TargetPaymentDisplay}\n\n" +
             (sameSummary ? "The summaries look alike, but the stored details differ. Cancel and verify them if you are unsure.\n\n" : "") +
-            "Save the commercial invoice with this payment information?",
+            "Save with this payment information?",
             "Save", "Cancel", width: 520, height: sameSummary ? 315 : 255);
     }
 

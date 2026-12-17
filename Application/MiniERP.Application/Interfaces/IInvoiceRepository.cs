@@ -9,7 +9,8 @@ public interface IInvoiceRepository : IRepository<Invoice>
     Task UpdatePaymentAsync(Invoice invoice, Guid? selectedId, string? token, InvoicePaymentEdit edit);
 
     Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
-        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation);
+        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation,
+        DocumentSourceType sourceType = DocumentSourceType.ProformaInvoice);
     Task<Invoice> AddWithBankSelectionAsync(Invoice invoice, Guid? selectedBankAccountId, string? bankConfirmationToken, InvoicePaymentEdit? paymentEdit = null);
     Task<Invoice?> GetByNumberAsync(string invoiceNumber);
     Task<IEnumerable<Invoice>> GetByTypeAsync(InvoiceType type);

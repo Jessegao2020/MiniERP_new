@@ -22,8 +22,9 @@ public sealed class InvoiceService : IInvoiceService
         => _repository.UpdatePaymentAsync(invoice, selectedId, token, edit);
 
     public Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
-        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation)
-        => _repository.GetBankSelectionAsync(type, currency, sourceProformaId, selectedAccountId, bankInformation);
+        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation,
+        DocumentSourceType sourceType = DocumentSourceType.ProformaInvoice)
+        => _repository.GetBankSelectionAsync(type, currency, sourceProformaId, selectedAccountId, bankInformation, sourceType);
     public async Task CreateInvoiceAsync(Invoice invoice, Guid? selectedBankAccountId = null, string? bankConfirmationToken = null, InvoicePaymentEdit? paymentEdit = null)
         => await _repository.AddWithBankSelectionAsync(invoice, selectedBankAccountId, bankConfirmationToken, paymentEdit);
     public Task UpdateInvoiceAsync(Invoice invoice) => _repository.UpdateAsync(invoice);

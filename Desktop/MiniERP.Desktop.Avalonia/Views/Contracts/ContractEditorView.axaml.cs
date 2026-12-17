@@ -195,7 +195,7 @@ public partial class ContractEditorView : UserControl
     {
         if (!EnsurePositionEditorCommitted()) return;
         if (!ViewModel.TryPrepareForExport()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmPaymentAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         var topLevel = TopLevel.GetTopLevel(this);
@@ -230,7 +230,7 @@ public partial class ContractEditorView : UserControl
     {
         if (!EnsurePositionEditorCommitted()) return;
         if (!ViewModel.TryPrepareForExport()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmPaymentAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         var topLevel = TopLevel.GetTopLevel(this);
@@ -264,7 +264,7 @@ public partial class ContractEditorView : UserControl
     private async void CreateProforma_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmPaymentAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         CreateInvoiceRequested?.Invoke(ViewModel.Contract, InvoiceType.Proforma);
@@ -273,7 +273,7 @@ public partial class ContractEditorView : UserControl
     private async void CreateInvoice_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmPaymentAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         CreateInvoiceRequested?.Invoke(ViewModel.Contract, InvoiceType.Commercial);
@@ -282,16 +282,24 @@ public partial class ContractEditorView : UserControl
     private async void CreatePackingList_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmPaymentAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
         CreatePackingListRequested?.Invoke(ViewModel.Contract);
     }
 
+    private Task<bool> ConfirmPaymentAsync(MiniERP.ApplicationLayer.Invoices.InvoiceBankSelection review)
+        => ConfirmationDialog.ShowAsync(this, "Confirm contract payment",
+            $"Previous: {review.SourcePaymentDisplay}\nProposed: {review.TargetPaymentDisplay}\n\n" +
+            (review.SourcePaymentDisplay == review.TargetPaymentDisplay
+                ? "The summaries match but the details differ. Cancel and verify if unsure.\n\n" : "") +
+            "Save this contract with the proposed payment information?",
+            "Save", "Cancel", width: 540, height: 310);
+
     private async void Save_Click(object? sender, RoutedEventArgs e)
     {
         if (!EnsurePositionEditorCommitted()) return;
-        if (!await ViewModel.SaveAsync()) return;
+        if (!await ViewModel.SaveAsync(ConfirmPaymentAsync)) return;
         _dirtyMonitor.MarkClean();
         Saved?.Invoke(this, EventArgs.Empty);
     }

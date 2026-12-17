@@ -24,10 +24,13 @@ namespace MiniERP.Infrastructure.Repositories
 
         public virtual async Task<T> AddAsync(T entity)
         {
+            await using var transaction = entity is Contract or PackingList && _context.Database.CurrentTransaction is null
+                ? await _context.Database.BeginTransactionAsync() : null;
             if (entity is ICompanySnapshotDocument document)
                 await new CompanySnapshotStore(_context).CaptureNewAsync(document);
             await _dbSet.AddAsync(entity);
             await _context.SaveChangesAsync();
+            if (transaction is not null) await transaction.CommitAsync();
             return entity;
         }
 

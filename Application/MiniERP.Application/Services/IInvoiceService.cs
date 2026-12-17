@@ -14,7 +14,8 @@ public interface IInvoiceService
     Task UpdatePaymentAsync(Invoice invoice, Guid? selectedId, string? token, InvoicePaymentEdit edit);
 
     Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
-        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation);
+        int? sourceProformaId, Guid? selectedAccountId, string? bankInformation,
+        DocumentSourceType sourceType = DocumentSourceType.ProformaInvoice);
     Task CreateInvoiceAsync(Invoice invoice, Guid? selectedBankAccountId = null, string? bankConfirmationToken = null, InvoicePaymentEdit? paymentEdit = null);
     Task UpdateInvoiceAsync(Invoice invoice);
     Task DeleteInvoiceAsync(int id);

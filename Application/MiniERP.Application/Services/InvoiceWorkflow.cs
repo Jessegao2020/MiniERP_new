@@ -70,8 +70,9 @@ public sealed class InvoiceWorkflow : IInvoiceWorkflow
         => _invoices.ReviewPaymentAsync(invoice, selectedId, edit);
 
     public Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
-        int? sourceProformaId = null, Guid? selectedAccountId = null, string? bankInformation = null)
-        => _invoices.GetBankSelectionAsync(type, currency, sourceProformaId, selectedAccountId, bankInformation);
+        int? sourceProformaId = null, Guid? selectedAccountId = null, string? bankInformation = null,
+        DocumentSourceType sourceType = DocumentSourceType.ProformaInvoice)
+        => _invoices.GetBankSelectionAsync(type, currency, sourceProformaId, selectedAccountId, bankInformation, sourceType);
 
     public async Task<InvoiceDetailDto> ConvertAsync(DocumentSourceType sourceType, int sourceId, InvoiceType targetType,
         Guid? selectedBankAccountId = null, string? bankConfirmationToken = null)

@@ -23,17 +23,21 @@ public sealed class ContractRepository : Repository<Contract>, IContractReposito
 
     public override async Task UpdateAsync(Contract contract)
     {
+        await using var transaction = _context.Database.CurrentTransaction is null
+            ? await _context.Database.BeginTransactionAsync() : null;
         var existing = await _dbSet.Include(c => c.Items).FirstOrDefaultAsync(c => c.Id == contract.Id)
             ?? throw new InvalidOperationException($"Contract {contract.Id} no longer exists.");
 
-        if (existing.Currency != contract.Currency &&
+        if ((existing.Currency != contract.Currency ||
+            (existing.BankInformation ?? "").Trim() != (contract.BankInformation ?? "").Trim()) &&
             await new DocumentCurrencyGuard(_context).HasDownstreamAsync(DocumentSourceType.Contract, contract.Id))
-            throw new InvalidOperationException("Cannot change currency: this contract has downstream sales documents.");
+            throw new InvalidOperationException("Cannot change currency or payment: this contract has downstream sales documents.");
 
         await new CompanySnapshotStore(_context).PreserveOnUpdateAsync(existing, contract);
         CopyHeader(contract, existing);
         var inserted = SyncItems(contract, existing);
         await _context.SaveChangesAsync();
+        if (transaction is not null) await transaction.CommitAsync();
         foreach (var (incoming, stored) in inserted)
         {
             incoming.Id = stored.Id;

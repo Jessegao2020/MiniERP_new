@@ -19,6 +19,8 @@ public class Contract : AuditableEntity, ICompanySnapshotDocument
     public string? DeliveryTerm { get; set; }
     public string? PaymentTerm { get; set; }
     public string? LeadTime { get; set; }
+    [NotMapped, System.Text.Json.Serialization.JsonIgnore]
+    public string? PaymentConfirmationToken { get; set; }
     public string? BankInformation { get; set; }
     public string? Remarks { get; set; }
     public string? TermsAndConditions { get; set; }
