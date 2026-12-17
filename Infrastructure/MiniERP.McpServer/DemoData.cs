@@ -48,7 +48,8 @@ internal static class DemoData
         await catalog.SaveChangesAsync();
         await scope.ServiceProvider.GetRequiredService<ICompanyProfileService>().InitializeAsync(new CompanyProfile
         {
-            Name = "Example Embedded Systems Ltd.", City = "Demo City", Country = "China", ShowLogo = false
+            Name = "Example Embedded Systems Ltd. 测试", Tagline = "Synthetic quotation fixture",
+            Street = "测试地址 1", City = "Demo City", Country = "China", ShowLogo = false
         });
         await File.WriteAllTextAsync(Path.Combine(directory, "settings.json"), JsonSerializer.Serialize(new
         {

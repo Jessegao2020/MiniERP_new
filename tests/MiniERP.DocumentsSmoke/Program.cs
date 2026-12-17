@@ -77,6 +77,29 @@ foreach (var count in new[] { 1, 60 })
 }
 Console.WriteLine("PASS: headless PDF rendering for all five document kinds");
 
+// Deliberately include Latin, italic, Turkish and CJK in a shared-renderer
+// smoke fixture. The MCP smoke test asserts the same names on its real output.
+var fixedQuote = new Quotation
+{
+    QuotationNumber = "TEST-FONTS", QuotationDate = new DateTime(2026, 1, 2),
+    CustomerNameSnapshot = "Example 客户", CustomerAddressSnapshot = "测试地址",
+    Currency = "USD", ExchangeRate = 7m
+};
+fixedQuote.Items.Add(new QuotationItem { ArticleName = "Example board", Description = "Çığ Şü 4GB 中文 80℃",
+    Quantity = 1m, Unit = "PCS", UnitPrice = 100m, Currency = "USD", ExchangeRateSnapshot = 7m });
+var fixedContext = new DocumentRenderContext("Example 公司", "Italic tagline",
+    "示例街道", "10115", "Berlin", "Germany", null, null);
+using (var fontPdf = new MemoryStream())
+{
+    QuotationPdfExporter.Export(fixedQuote, fixedContext, fontPdf);
+    var bytes = Encoding.Latin1.GetString(fontPdf.ToArray());
+    foreach (var face in new[] { "LiberationSans", "LiberationSans-Bold", "LiberationSans-Italic",
+        "NotoSansCJKsc-Regular", "NotoSansCJKsc-Bold" })
+        Check(Regex.IsMatch(bytes, @"/(?:[A-Z]{6}\+)?" + Regex.Escape(face) + @"(?=[\s/<>\[\]()])"), "PDF embedded face " + face);
+    Check(!bytes.Contains("DejaVuSansMono", StringComparison.Ordinal), "no system monospace fallback");
+    Console.WriteLine("PASS: shared PDF renderer uses all five fixed embedded fonts");
+}
+
 static void CheckPdf(string name, Action<Stream> render, int count)
 {
     using var stream = new MemoryStream();

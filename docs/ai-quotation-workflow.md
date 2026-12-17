@@ -72,3 +72,28 @@ returned IDs to issue a USD 1400 quotation with no file export needed to save.
 The existing synthetic MCP CI checks saved data and the PDF/XLSX regressions.
 The final manual acceptance uses the operator's trusted MCP client (no shell,
 generated programs or SQL); use synthetic records and an isolated test database.
+
+## Native PDF font parity
+
+Baseline for this fix: 5a7473a854e2e82c5e393e09e6ef0005d65483fe.
+The maintainer compared the same saved quotation exported through MCP and
+Avalonia: MCP embedded DejaVu Sans Mono and desktop embedded Liberation
+Sans plus Noto Sans CJK SC. Both already called QuotationPdfExporter.
+Host font lookup resolved a different native face. Preserve page geometry
+and the approved desktop Latin font; fix shared document font loading only.
+
+The Documents assembly now embeds the three fixed Liberation Sans faces and
+the full Noto Sans CJK SC regular/bold faces (losslessly gzip-compressed into
+numbered resource parts). Fonts load by data, not by OS family matching;
+integrity is checked before use, and CJK loads lazily when required. CJK
+italic falls back to CJK regular, since Noto Sans CJK SC has no italic face.
+Text outside both bundled faces may still display missing glyphs; no host
+font substitution is promised for unsupported scripts. PDF rendering and
+measurement use the same selected run. Font assets add about 28 MiB to the
+shared Documents assembly. See Fonts/README.md for provenance and licenses.
+
+Acceptance: real MCP smoke and shared document renderer tests inspect PDF
+font names for regular, bold, italic, and both CJK faces. Re-run the full
+document and desktop regression suite on CI. On the maintainer's computer,
+rebuild both hosts, export the same saved quotation through both and compare
+pdffonts output and visual layout. No database or quotation changes required.

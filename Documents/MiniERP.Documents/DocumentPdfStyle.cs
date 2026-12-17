@@ -16,15 +16,11 @@ internal static class DocumentPdfStyle
     public const float Right = 536f;
     public const float FooterLineY = 750f;
 
-    public static readonly SKTypeface Regular = FindTypeface(SKFontStyle.Normal);
-    public static readonly SKTypeface Bold = FindTypeface(SKFontStyle.Bold);
-    public static readonly SKTypeface Italic = FindTypeface(SKFontStyle.Italic);
-
-    // Keep the normal Latin family for Western-language text (including Turkish),
-    // and use the CJK typeface only for glyphs the Latin family cannot render.
-    private static readonly SKTypeface LatinRegular = FindLatinTypeface(SKFontStyle.Normal);
-    private static readonly SKTypeface LatinBold = FindLatinTypeface(SKFontStyle.Bold);
-    private static readonly SKTypeface LatinItalic = FindLatinTypeface(SKFontStyle.Italic);
+    // Fixed Liberation Sans faces. Always use the exact same bytes in desktop,
+    // headless MCP and every OS; never use host family-name matching.
+    public static SKTypeface Regular => DocumentFontAssets.Regular;
+    public static SKTypeface Bold => DocumentFontAssets.Bold;
+    public static SKTypeface Italic => DocumentFontAssets.Italic;
 
     public static void DrawBrandHeader(SKCanvas canvas, float logoBaseline, float lineY, DocumentRenderContext context)
     {
@@ -168,89 +164,23 @@ internal static class DocumentPdfStyle
         DrawText(canvas, value, valueX, y, valuePaint);
     }
 
-    private static SKTypeface FindTypeface(SKFontStyle style)
-    {
-        // Pick a CJK-capable primary font. Western-language runs are deliberately
-        // drawn with the Latin companion font so Turkish glyphs keep working.
-        foreach (var family in new[]
-                 {
-                     "Noto Sans CJK SC",
-                     "Noto Sans CJK",
-                     "Noto Sans SC",
-                     "Source Han Sans SC",
-                     "WenQuanYi Micro Hei",
-                     "WenQuanYi Zen Hei",
-                     "Microsoft YaHei",
-                     "SimSun",
-                     "Arial Unicode MS"
-                 })
-        {
-            var typeface = SKTypeface.FromFamilyName(family, style);
-            if (typeface is not null && SupportsCjkPdf(typeface))
-                return typeface;
-
-            typeface?.Dispose();
-        }
-
-        var fallback = SKFontManager.Default.MatchCharacter('中');
-        if (fallback is not null)
-        {
-            var styledFallback = SKTypeface.FromFamilyName(fallback.FamilyName, style);
-            if (styledFallback is not null && SupportsCjkPdf(styledFallback))
-            {
-                fallback.Dispose();
-                return styledFallback;
-            }
-
-            styledFallback?.Dispose();
-            if (SupportsCjkPdf(fallback))
-                return fallback;
-
-            fallback.Dispose();
-        }
-
-        return FindLatinTypeface(style);
-    }
-
-    private static SKTypeface FindLatinTypeface(SKFontStyle style)
-    {
-        foreach (var family in new[]
-                 {
-                     "Arial",
-                     "Liberation Sans",
-                     "DejaVu Sans",
-                     "Noto Sans",
-                     "FreeSans"
-                 })
-        {
-            var typeface = SKTypeface.FromFamilyName(family, style);
-            if (typeface is not null && SupportsLatinExtended(typeface))
-                return typeface;
-
-            typeface?.Dispose();
-        }
-
-        return SKTypeface.Default;
-    }
-
     private static IEnumerable<FontRun> BuildFontRuns(string text, SKPaint paint)
     {
-        var primary = paint.Typeface ?? Regular;
-        var latin = LatinTypefaceFor(paint);
+        var latin = paint.Typeface ?? Regular;
         var builder = new StringBuilder();
         SKTypeface? currentTypeface = null;
 
-        foreach (var ch in text)
+        foreach (var rune in text.EnumerateRunes())
         {
-            // Prefer the Latin family whenever possible so Western-language text
-            // remains visually consistent. Fall back to CJK for Chinese and symbols
-            // not present in the Latin font.
-            var typeface = latin.ContainsGlyphs(ch.ToString())
+            var glyph = rune.ToString();
+            // Keep Western text in the reviewed Latin face, and only load the
+            // fixed CJK companion for missing glyphs. Noto has no italic CJK
+            // face; Chinese text in an italic run uses regular Noto.
+            var typeface = latin.ContainsGlyphs(glyph)
                 ? latin
-                : primary.ContainsGlyphs(ch.ToString())
-                    ? primary
-                    : primary;
-
+                : DocumentFontAssets.CjkFor(latin);
+            // A missing glyph in both bundled families retains Skia's
+            // deterministic missing-glyph behavior instead of host font lookup.
             if (currentTypeface is not null && !ReferenceEquals(typeface, currentTypeface))
             {
                 yield return new FontRun(builder.ToString(), currentTypeface);
@@ -258,21 +188,11 @@ internal static class DocumentPdfStyle
             }
 
             currentTypeface = typeface;
-            builder.Append(ch);
+            builder.Append(glyph);
         }
 
         if (builder.Length > 0 && currentTypeface is not null)
             yield return new FontRun(builder.ToString(), currentTypeface);
-    }
-
-    private static SKTypeface LatinTypefaceFor(SKPaint paint)
-    {
-        var style = paint.Typeface?.FontStyle ?? SKFontStyle.Normal;
-        if (style.Slant != SKFontStyleSlant.Upright)
-            return LatinItalic;
-        if (style.Weight >= 600)
-            return LatinBold;
-        return LatinRegular;
     }
 
     private static SKPaint CopyPaint(SKPaint source, SKTypeface typeface)
@@ -284,12 +204,6 @@ internal static class DocumentPdfStyle
             Color = source.Color,
             Style = source.Style
         };
-
-    private static bool SupportsCjkPdf(SKTypeface typeface)
-        => typeface.ContainsGlyphs("A中℃");
-
-    private static bool SupportsLatinExtended(SKTypeface typeface)
-        => typeface.ContainsGlyphs("AÇçĞğİıÖöŞşÜü");
 
     private sealed record FontRun(string Text, SKTypeface Typeface);
 }

@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import queue
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -203,7 +204,15 @@ def run(directory):
         exported = client.call("export_quotation", {"quotationId": summary["id"]})
         pdf = pathlib.Path(exported["pdfPath"])
         xlsx = pathlib.Path(exported["xlsxPath"])
-        assert pdf.read_bytes().startswith(b"%PDF")
+        pdf_bytes = pdf.read_bytes()
+        assert pdf_bytes.startswith(b"%PDF")
+        # Fixture exercises regular, bold, italic and both CJK faces. A valid
+        # PDF is not enough: reject host fallback fonts in the actual file.
+        for face in (b"LiberationSans", b"LiberationSans-Bold", b"LiberationSans-Italic",
+                     b"NotoSansCJKsc-Regular", b"NotoSansCJKsc-Bold"):
+            assert re.search(rb"/(?:[A-Z]{6}\+)?" + re.escape(face) + rb"(?=[\s/<>\[\]()])", pdf_bytes), f"Missing PDF font {face!r}"
+        assert b"DejaVuSansMono" not in pdf_bytes
+        print("PASS: MCP PDF uses bundled Liberation Sans and Noto Sans CJK SC faces")
         with zipfile.ZipFile(xlsx) as workbook:
             xml = b"".join(workbook.read(name) for name in workbook.namelist()
                            if name.startswith("xl/") and name.endswith(".xml"))

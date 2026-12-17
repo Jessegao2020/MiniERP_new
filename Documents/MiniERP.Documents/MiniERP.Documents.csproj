@@ -10,4 +10,10 @@
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.9" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Fonts/*.ttf;Fonts/*.gz.part*;Fonts/*-LICENSE.txt">
+      <LogicalName>MiniERP.Documents.Fonts.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <None Update="Fonts/*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
