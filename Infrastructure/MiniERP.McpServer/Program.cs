@@ -20,7 +20,7 @@ var dataDirectory = Environment.GetEnvironmentVariable("MINIERP_DATA_DIR");
 if (string.IsNullOrWhiteSpace(dataDirectory))
 {
     if (writeEnabled)
-        throw new InvalidOperationException("Quotation write mode requires an explicit MINIERP_DATA_DIR.");
+        throw new InvalidOperationException("MCP write mode requires an explicit MINIERP_DATA_DIR.");
     var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     if (string.IsNullOrWhiteSpace(localAppData))
         throw new InvalidOperationException("Set MINIERP_DATA_DIR to the directory containing erp.db and catalog.db.");
@@ -45,7 +45,8 @@ if (writeEnabled)
     var directory = dataDirectory;
     builder.Services.AddScoped<QuotationPolicy>(_ => LocalQuotationSettings.Load(directory));
     builder.Services.AddSingleton(new QuotationSessions(directory));
-    mcp.WithTools<QuotationTools>();
+    builder.Services.AddSingleton<CustomerReviewSessions>();
+    mcp.WithTools<QuotationTools>().WithTools<CustomerTools>();
 }
 
 using var host = builder.Build();

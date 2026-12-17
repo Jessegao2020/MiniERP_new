@@ -40,7 +40,7 @@ public sealed class QuotationTools
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [McpServerTool(Name = "get_quotation_context", ReadOnly = true),
-     Description("Get existing customer contacts, salesperson IDs and quotation settings. Use before previewing; ask the user to resolve ambiguities. Never invent IDs.")]
+     Description("Get existing customer contacts, salesperson IDs and quotation settings. Use before previewing; ask the user to resolve ambiguities. Never invent IDs. If customer or contact is missing, use the customer onboarding tools and get operator approval first. Never bypass MCP with scripts, SQL or compilation.")]
     public static async Task<string> GetContext(IServiceScopeFactory scopeFactory, int customerId)
     {
         await using var scope = scopeFactory.CreateAsyncScope();

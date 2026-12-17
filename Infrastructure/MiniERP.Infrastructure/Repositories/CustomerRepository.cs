@@ -5,7 +5,7 @@ using MiniERP.Infrastructure.Data;
 
 namespace MiniERP.Infrastructure.Repositories
 {
-    public class CustomerRepository : Repository<Customer>, ICustomerRepository
+    public class CustomerRepository : Repository<Customer>, ICustomerRepository, ICustomerContactWriter
     {
         public CustomerRepository(ApplicationDbContext context) : base(context)
         {
@@ -55,6 +55,17 @@ namespace MiniERP.Infrastructure.Repositories
                     (customer.Country != null && customer.Country.Contains(normalized)))
                 .OrderBy(customer => customer.Name)
                 .ToListAsync();
+        }
+
+        public async Task<CustomerContact> AppendContactAsync(int customerId, CustomerContact contact)
+        {
+            if (contact.Id != 0) throw new ArgumentException("Only new contacts can be appended.");
+            if (!await _dbSet.AnyAsync(c => c.Id == customerId && c.IsActive))
+                throw new InvalidOperationException("Customer not found or inactive.");
+            contact.CustomerId = customerId;
+            await _context.Contacts.AddAsync(contact);
+            await _context.SaveChangesAsync();
+            return contact;
         }
 
         public override async Task UpdateAsync(Customer customer)

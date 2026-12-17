@@ -21,6 +21,7 @@ namespace MiniERP.Infrastructure
 
             services.AddScoped<IArticleRepository, ArticleRepository>();
             services.AddScoped<ICustomerRepository, CustomerRepository>();
+            services.AddScoped<ICustomerContactWriter, CustomerRepository>();
             services.AddScoped<IQuotationRepository, QuotationRepository>();
             services.AddScoped<IInvoiceRepository, InvoiceRepository>();
             services.AddScoped<IDocumentCurrencyGuard, DocumentCurrencyGuard>();
@@ -38,6 +39,7 @@ namespace MiniERP.Infrastructure
         {
             services.AddScoped<IArticleService, ArticleService>();
             services.AddScoped<ICustomerService, CustomerService>();
+            services.AddScoped<CustomerOnboardingWorkflow>();
             services.AddScoped<IQuotationService, QuotationService>();
             services.AddSingleton(new QuotationPolicy());
             services.AddScoped<IQuotationWorkflow, QuotationWorkflow>();

@@ -12,7 +12,7 @@ Application quotation workflow; it is not a second ERP engine or a model host.
 The AI interprets untrusted inquiry text and uses customer/catalog lookups.
 MiniERP resolves catalog prices in CNY, configured USD FX, company terms, date
 and validity, customer/product snapshots and existing number allocation.
-No model-set prices/discounts, new customers/products, edits or deletes.
+No model-set prices/discounts, new products, edits or deletes. New customer/contact creation is provided by the separately reviewed onboarding flow below.
 The server produces a read-only preview with a short-lived review token;
 the trusted operator/client approves it before using the shared write workflow.
 A new DI scope revalidates the quote fingerprint against current settings and
@@ -43,3 +43,32 @@ cloud transport and autonomous emailing are outside this demo phase.
 - No real fixture data is copied or used in CI or public demonstrations.
 
 See [MCP demo instructions](../Infrastructure/MiniERP.McpServer/README.md).
+
+## Customer onboarding extension
+
+Baseline for this extension: 8eae266188c282d59cb7377918a67dfd47274a18.
+Maintainer approved completing the customer-to-quotation workflow on the same
+feature branch after the first manual quote test revealed a missing customer
+creation tool. No changes to master, schema, desktop UI or remote transport.
+
+A typed Application workflow validates customer fields and contact names; it
+uses the existing CustomerService for new customers (including initial contacts).
+An append-only repository interface adds one contact without replacing or
+rewriting the existing collection. The MCP adapter supplies a transaction,
+short-lived typed review token, and process-local replay protection. Exact
+normalized duplicate company/contact names are blocked; similar or legitimately
+identical company names require manual resolution. Existing customer/contact
+data are not editable/deletable from these tools. Country input follows the
+desktop's two-letter code convention; unknown fields may be omitted.
+Existing write opt-in remains required; readonly discovery remains four tools.
+Customer review and quotation review must be approved separately, and a
+customer already created remains saved even if the quotation is cancelled.
+
+Acceptance: discover 13 tools in write mode, reject invalid input, duplicate
+(including case/whitespace variants), unconfirmed/wrong/stale review IDs,
+verify replay returns the original ID, create a new customer with initial
+contact, append a second contact without changing existing data, and use the
+returned IDs to issue a USD 1400 quotation with no file export needed to save.
+The existing synthetic MCP CI checks saved data and the PDF/XLSX regressions.
+The final manual acceptance uses the operator's trusted MCP client (no shell,
+generated programs or SQL); use synthetic records and an isolated test database.

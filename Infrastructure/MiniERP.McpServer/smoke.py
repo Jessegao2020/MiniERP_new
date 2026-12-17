@@ -12,7 +12,10 @@ import zipfile
 
 DLL = pathlib.Path(__file__).resolve().parent / "bin/Release/net8.0/MiniERP.McpServer.dll"
 READ = {"search_customers", "search_articles", "get_customer_quotations", "get_quotation"}
-WRITE = {"get_quotation_context", "preview_quotation", "create_quotation", "export_quotation"}
+WRITE = {"get_quotation_context", "preview_quotation", "create_quotation", "export_quotation",
+         "get_customer", "preview_customer", "create_customer", "preview_customer_contact", "add_customer_contact"}
+READ_IN_WRITE = {"get_quotation_context", "preview_quotation", "get_customer",
+                 "preview_customer", "preview_customer_contact"}
 
 class Client:
     def __init__(self, directory, write):
@@ -52,7 +55,7 @@ class Client:
         tools = self.request("tools/list", {})["tools"]
         assert {x["name"] for x in tools} == READ | (WRITE if write else set()), tools
         assert all(x.get("annotations", {}).get("readOnlyHint") is True
-                   for x in tools if x["name"] in READ | {"get_quotation_context", "preview_quotation"})
+                   for x in tools if x["name"] in READ | READ_IN_WRITE)
     def call(self, name, arguments, fail=False):
         result = self.request("tools/call", {"name": name, "arguments": arguments})
         if fail:
@@ -83,12 +86,76 @@ def run(directory):
 
     with Client(directory, True) as client:
         client.initialize(True)
-        customer = client.call("search_customers", {"keyword": "Example Automation"})["results"][0]
+        existing = client.call("search_customers", {"keyword": "Example Automation"})["results"][0]
+        existing_before = client.call("get_customer", {"customerId": existing["id"]})["customer"]
+        assert existing_before["contacts"][0]["name"] == "Alice Example"
+        assert not client.call("get_customer", {"customerId": 2147483647})["found"]
+
+        # A previously unknown customer, all through MCP. No direct ERP SQL or generated programs.
+        name = "Synthetic New Robotics GmbH"
+        new_args = {"name": name, "country": "de", "city": "Berlin",
+                    "addressLine1": "Synthetic Street 2", "postalCode": "10115",
+                    "contacts": [{"name": "Alice Robotics", "title": "Ms."}]}
+        def search_new():
+            return client.call("search_customers", {"keyword": name})["results"]
+        assert search_new() == []
+        client.call("preview_customer", {"name": "  example   automation gmbh "}, fail=True)
+        client.call("preview_customer", {"name": " "}, fail=True)
+        client.call("preview_customer", {"name": name, "country": "Germany"}, fail=True)
+        client.call("preview_customer", {"name": name, "contacts": [{"name": " "}]}, fail=True)
+        client.call("preview_customer", {"name": name, "contacts": [{"name": "Alice"}, {"name": "alice"}]}, fail=True)
+        client.call("create_customer", {"previewId": "0" * 32, "confirmed": True}, fail=True)
+        preview_customer = client.call("preview_customer", new_args)
+        stale_customer = client.call("preview_customer", new_args)
+        assert not preview_customer["saved"] and preview_customer["customer"]["country"] == "DE"
+        assert search_new() == []
+        cust_token = preview_customer["previewId"]
+        client.call("create_customer", {"previewId": cust_token, "confirmed": False}, fail=True)
+        client.call("add_customer_contact", {"previewId": cust_token, "confirmed": True}, fail=True)
+        assert search_new() == []
+        created = client.call("create_customer", {"previewId": cust_token, "confirmed": True})
+        assert created["saved"] and not created["replay"]
+        customer = created["customer"]
+        assert customer["id"] > 0 and customer["contacts"][0]["id"] > 0
+        assert customer["country"] == "DE" and customer["name"] == name
+        client.call("create_customer", {"previewId": stale_customer["previewId"], "confirmed": True}, fail=True)
+        replay = client.call("create_customer", {"previewId": cust_token, "confirmed": True})
+        assert replay["replay"] and replay["customer"]["id"] == customer["id"] and len(search_new()) == 1
+        client.call("preview_customer", {"name": name.upper()}, fail=True)
+        assert client.call("get_customer", {"customerId": customer["id"]})["customer"] == customer
+
+        cid = customer["id"]
+        client.call("preview_customer_contact", {"customerId": cid, "name": "alice robotics"}, fail=True)
+        client.call("preview_customer_contact", {"customerId": 2147483647, "name": "No customer"}, fail=True)
+        def contact_preview(contact):
+            return client.call("preview_customer_contact", {"customerId": cid, "name": contact})
+        stale_contact = contact_preview("Stale Contact")
+        second = contact_preview("Bob Robotics")
+        assert not second["saved"]
+        contact_token = second["previewId"]
+        client.call("add_customer_contact", {"previewId": contact_token, "confirmed": False}, fail=True)
+        client.call("create_customer", {"previewId": contact_token, "confirmed": True}, fail=True)
+        assert client.call("get_customer", {"customerId": cid})["customer"] == customer
+        appended = client.call("add_customer_contact", {"previewId": contact_token, "confirmed": True})
+        assert appended["saved"] and appended["contactId"] > 0
+        after = appended["customer"]
+        assert len(after["contacts"]) == 2 and after["contacts"][0] == customer["contacts"][0]
+        assert {x["name"] for x in after["contacts"]} == {"Alice Robotics", "Bob Robotics"}
+        assert {k: v for k, v in after.items() if k != "contacts"} == {k: v for k, v in customer.items() if k != "contacts"}
+        client.call("add_customer_contact", {"previewId": stale_contact["previewId"], "confirmed": True}, fail=True)
+        again = client.call("add_customer_contact", {"previewId": contact_token, "confirmed": True})
+        assert again["replay"] and again["contactId"] == appended["contactId"]
+        assert client.call("get_customer", {"customerId": cid})["customer"] == after
+        assert client.call("get_customer", {"customerId": existing["id"]})["customer"] == existing_before
+        assert len(search_new()) == 1
+        print("PASS: new customer, initial and appended contacts, duplicate/stale/replay/approval guards")
+
         a = client.call("search_articles", {"keyword": "DEMO-RK3568"})["results"][0]
         b = client.call("search_articles", {"keyword": "DEMO-RK3588"})["results"][0]
         context = client.call("get_quotation_context", {"customerId": customer["id"]})
+        assert len(context["customer"]["contacts"]) == 2
         args = {"customerId": customer["id"], "userId": context["users"][0]["id"],
-                "contactId": context["customer"]["contacts"][0]["id"], "currency": "USD",
+                "contactId": appended["contactId"], "currency": "USD",
                 "items": [{"articleId": a["id"], "quantity": 10},
                           {"articleId": b["id"], "quantity": 2}]}
         def count():
@@ -131,6 +198,8 @@ def run(directory):
         assert count() == 1
         retrieved = client.call("get_quotation", {"quotationId": summary["id"]})
         assert retrieved["totalAmount"] == 1400 and retrieved["items"][0]["unitPrice"] == 100
+        assert retrieved["customerId"] == cid
+        assert "Bob Robotics" in saved["quotation"]["customerContact"]
         exported = client.call("export_quotation", {"quotationId": summary["id"]})
         pdf = pathlib.Path(exported["pdfPath"])
         xlsx = pathlib.Path(exported["xlsxPath"])
@@ -139,7 +208,7 @@ def run(directory):
             xml = b"".join(workbook.read(name) for name in workbook.namelist()
                            if name.startswith("xl/") and name.endswith(".xml"))
             assert b"DEMO-RK3568" in xml and b"DEMO-RK3588" in xml
-            assert b"Example Automation GmbH" in xml
+            assert b"Synthetic New Robotics GmbH" in xml
         print(f"PASS: reviewed quote {summary['number']}, USD {summary['totalAmount']}, exactly one saved")
         print(f"PDF: {pdf}\nXLSX: {xlsx}")
 

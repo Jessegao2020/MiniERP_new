@@ -12,7 +12,7 @@ public sealed class ReadOnlyTools
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [McpServerTool(Name = "search_customers", ReadOnly = true),
-     Description("Search MiniERP customers by company name or address/country. Returns customer IDs for subsequent quotation lookups. Search follows MiniERP's existing case-sensitive matching.")]
+     Description("Search MiniERP customers by company name or address/country. Returns customer IDs for subsequent quotation lookups. Search follows MiniERP's existing case-sensitive matching. Try alternative keywords if no match. In write mode use get_customer to resolve identity, or preview_customer for a confirmed new customer. Do not bypass MCP with SQL, scripts or compilation.")]
     public static async Task<string> SearchCustomers(
         IServiceScopeFactory scopeFactory,
         [Description("Non-empty search keyword")] string keyword,
