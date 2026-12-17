@@ -12,6 +12,7 @@ namespace MiniERP.Desktop.ViewModels.Invoices;
 public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
 {
     private readonly AppSettingsService _settings;
+    private readonly IServiceProvider _services;
     private Customer? _selectedCustomer;
     private CustomerContact? _selectedCustomerContact;
     private User? _selectedUser;
@@ -208,8 +209,10 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         private set { if (_status == value) { OnPropertyChanged(); return; } _status = value; OnPropertyChanged(); }
     }
 
-    public InvoiceEditorViewModel(Invoice? source, InvoiceType type, AppSettingsService settings)
+    public InvoiceEditorViewModel(Invoice? source, InvoiceType type, AppSettingsService settings,
+        IServiceProvider? services = null)
     {
+        _services = services ?? App.Services;
         _settings = settings;
         IsNew = source is null || source.Id == 0;
         if (!IsNew) ReadSavedPayment(source!);
@@ -256,7 +259,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
     {
         try
         {
-            using var scope = App.Services.CreateScope();
+            using var scope = _services.CreateScope();
             var customerService = scope.ServiceProvider.GetRequiredService<ICustomerService>();
             var userService = scope.ServiceProvider.GetRequiredService<IUserService>();
             var articleService = scope.ServiceProvider.GetRequiredService<IArticleService>();
@@ -300,7 +303,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanChooseBankAccount));
         try
         {
-            using var scope = App.Services.CreateScope();
+            using var scope = _services.CreateScope();
             var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
             var selection = await workflow.GetBankSelectionAsync(Invoice.Type, currency,
                 IsNew ? Invoice.SourceDocumentId : null, bankInformation: Invoice.BankInformation,
@@ -403,7 +406,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         _saving = true;
         try
         {
-            using var scope = App.Services.CreateScope();
+            using var scope = _services.CreateScope();
             var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
             var choice = CanEditPayment ? SelectedBankChoice : null;
             var selectedBankId = choice?.AccountId;
@@ -461,7 +464,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         if (IsNew || Invoice.Id == 0) return true;
         try
         {
-            using var scope = App.Services.CreateScope();
+            using var scope = _services.CreateScope();
             var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
             await workflow.DeleteAsync(Invoice.Id);
             Status = "Deleted.";
