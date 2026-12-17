@@ -7,7 +7,7 @@ using ModelContextProtocol.Server;
 namespace MiniERP.McpServer;
 
 [McpServerToolType]
-public static class ReadOnlyTools
+public sealed class ReadOnlyTools
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -30,7 +30,7 @@ public static class ReadOnlyTools
     }
 
     [McpServerTool(Name = "search_articles", ReadOnly = true),
-     Description("Search MiniERP catalog by product name, description, specification or category. Prices are stored catalog values; the catalog does not identify a currency per article, so do not assume USD or quote directly.")]
+     Description("Search MiniERP catalog by product name, description, specification or category. Catalog prices are CNY under MiniERP quotation rules; use preview_quotation when enabled for document-currency prices.")]
     public static async Task<string> SearchArticles(
         IServiceScopeFactory scopeFactory,
         [Description("Non-empty product keyword or model")] string keyword,
@@ -45,7 +45,7 @@ public static class ReadOnlyTools
             a.Id, a.Name, a.Name_EN, a.Description, a.Description_EN,
             a.Specification, a.Specs_EN, a.Category, a.Price
         }).ToList();
-        return JsonSerializer.Serialize(new { totalMatches = matches.Count, returned = results.Count, priceCurrency = "not specified by article schema", results }, JsonOptions);
+        return JsonSerializer.Serialize(new { totalMatches = matches.Count, returned = results.Count, priceCurrency = "CNY", results }, JsonOptions);
     }
 
     [McpServerTool(Name = "get_customer_quotations", ReadOnly = true),

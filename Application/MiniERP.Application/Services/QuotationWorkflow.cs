@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using MiniERP.ApplicationLayer.Quotations;
 using MiniERP.Domain;
 
@@ -25,7 +27,35 @@ public sealed class QuotationWorkflow : IQuotationWorkflow
     public async Task<string> PreviewNumberAsync(int userId, DateTime date)
         => await QuotationNumberAllocator.PreviewNextAsync(_quotations, (await RequireUserAsync(userId)).Code, date, _policy);
 
-    public async Task<QuotationDetailDto> CreateAsync(CreateQuotationRequest request)
+    public Task<QuotationDetailDto> CreateAsync(CreateQuotationRequest request)
+        => CreateCoreAsync(request, null);
+
+    public async Task<QuotationCreatePreview> PreviewCreateAsync(CreateQuotationRequest request)
+    {
+        var q = await PrepareCreateAsync(request);
+        return new(Detail(q), ReviewStamp(q));
+    }
+
+    public Task<QuotationDetailDto> CreateReviewedAsync(CreateQuotationRequest request, string expectedStamp)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedStamp);
+        return CreateCoreAsync(request, expectedStamp);
+    }
+
+    private async Task<QuotationDetailDto> CreateCoreAsync(CreateQuotationRequest request, string? expectedStamp)
+    {
+        var q = await PrepareCreateAsync(request);
+        if (expectedStamp is not null && ReviewStamp(q) != expectedStamp)
+            throw new InvalidOperationException("Quotation inputs or settings changed; preview again.");
+        ThrowOnError(await SavePreparedAsync(q, true, request.QuotationNumber is not null, request.ContactId));
+        return Detail(q);
+    }
+
+    // Same preparation and monetary snapshots for preview and actual creation.
+    private string ReviewStamp(Quotation q) => Convert.ToHexString(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new { Detail = Detail(q), Policy = _policy })));
+
+    private async Task<Quotation> PrepareCreateAsync(CreateQuotationRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         _policy.Validate();
@@ -43,8 +73,13 @@ public sealed class QuotationWorkflow : IQuotationWorkflow
         var items = await BuildItemsAsync(request.Items, q.Currency, q.ExchangeRate, null);
         var manual = request.QuotationNumber is not null;
         Prepare(q, true, manual, customer, user, contact, items);
-        ThrowOnError(await SavePreparedAsync(q, true, manual, contact?.Id));
-        return Detail(q);
+        if (!customer.IsActive)
+            throw new InvalidOperationException("Customer is inactive.");
+        if (q.ValidUntil is { } expiry && expiry.Date < q.QuotationDate.Date)
+            throw new InvalidOperationException("Quotation validity cannot end before the quotation date.");
+        if (user.Code is < 1 or > 99 && !manual)
+            throw new InvalidOperationException("Set the selected user's Code to 1-99 in Settings > User.");
+        return q;
     }
 
     public async Task<QuotationDetailDto> UpdateAsync(UpdateQuotationRequest request)

@@ -4,6 +4,16 @@ internal static class AppDataPaths
 {
     public static string GetDataDirectory()
     {
+        // Allow the demo desktop to explicitly open the same isolated databases as MCP.
+        var overridePath = Environment.GetEnvironmentVariable("MINIERP_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(overridePath))
+        {
+            var explicitDirectory = Path.GetFullPath(overridePath);
+            if (!File.Exists(Path.Combine(explicitDirectory, "erp.db")) ||
+                !File.Exists(Path.Combine(explicitDirectory, "catalog.db")))
+                throw new InvalidOperationException("MINIERP_DATA_DIR must contain initialized erp.db and catalog.db.");
+            return explicitDirectory;
+        }
         var basePath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
         if (string.IsNullOrWhiteSpace(basePath))

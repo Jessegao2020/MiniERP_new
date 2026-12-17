@@ -14,6 +14,31 @@ permissions:
   contents: read
 
 jobs:
+  mcp-workflow:
+    name: AI quotation MCP (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build MCP
+        run: dotnet build Infrastructure/MiniERP.McpServer -c Release
+      - name: Synthetic real stdio workflow
+        run: python Infrastructure/MiniERP.McpServer/smoke.py --demo-dir "${{ runner.temp }}/minierp-mcp-demo"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minierp-ai-quotation-${{ matrix.os }}
+          path: ${{ runner.temp }}/minierp-mcp-demo/mcp-exports/**/*.*
+          if-no-files-found: error
+
   quotation-regression:
     name: Quotation regression (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -87,5 +112,5 @@ jobs:
       - name: Avalonia headless control regression
         run: dotnet test tests/MiniERP.UiHeadlessTests/MiniERP.UiHeadlessTests.csproj -c Release --logger "console;verbosity=normal"
 
-      - name: Read-only MCP server build
+      - name: MCP server build
         run: dotnet build Infrastructure/MiniERP.McpServer -c Release

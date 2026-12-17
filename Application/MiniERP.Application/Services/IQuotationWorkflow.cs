@@ -7,6 +7,8 @@ namespace MiniERP.ApplicationLayer.Services;
 public interface IQuotationWorkflow
 {
     Task<QuotationDetailDto> CreateAsync(CreateQuotationRequest request);
+    Task<QuotationCreatePreview> PreviewCreateAsync(CreateQuotationRequest request);
+    Task<QuotationDetailDto> CreateReviewedAsync(CreateQuotationRequest request, string expectedStamp);
     Task<QuotationDetailDto> UpdateAsync(UpdateQuotationRequest request);
     Task<QuotationDetailDto> DuplicateAsync(int quotationId);
     Task DeleteAsync(int quotationId);

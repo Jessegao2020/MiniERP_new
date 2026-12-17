@@ -1,70 +1,145 @@
-"""Real stdio handshake and read-only calls; never prints business data."""
+"""Synthetic-only end-to-end MCP test; also runnable without an AI client."""
+import argparse
 import json
 import os
 import pathlib
 import queue
+import sqlite3
 import subprocess
+import tempfile
 import threading
+import zipfile
 
-dll = pathlib.Path(__file__).parent / "bin/Release/net8.0/MiniERP.McpServer.dll"
-if not dll.is_file():
-    raise SystemExit("Build the MCP server in Release first.")
-process = subprocess.Popen(["dotnet", str(dll)], stdin=subprocess.PIPE,
-                           stdout=subprocess.PIPE, text=True, encoding="utf-8")
-responses = queue.Queue()
+DLL = pathlib.Path(__file__).resolve().parent / "bin/Release/net8.0/MiniERP.McpServer.dll"
+READ = {"search_customers", "search_articles", "get_customer_quotations", "get_quotation"}
+WRITE = {"get_quotation_context", "preview_quotation", "create_quotation", "export_quotation"}
 
-def read_stdout():
-    try:
-        for line in process.stdout:
-            responses.put(json.loads(line))
-    except Exception as exc:
-        responses.put(exc)
-    finally:
-        responses.put(EOFError("MCP server stopped"))
+class Client:
+    def __init__(self, directory, write):
+        env = dict(os.environ, MINIERP_DATA_DIR=str(directory),
+                   MINIERP_ENABLE_QUOTATION_WRITE="1" if write else "0")
+        self.process = subprocess.Popen(["dotnet", str(DLL)], env=env, stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        self.responses = queue.Queue()
+        self.id = 0
+        threading.Thread(target=self.read, daemon=True).start()
+    def read(self):
+        try:
+            for line in self.process.stdout:
+                self.responses.put(json.loads(line))
+        except Exception as exc:
+            self.responses.put(exc)
+        finally:
+            self.responses.put(EOFError("MCP server stopped"))
+    def send(self, message):
+        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        self.process.stdin.flush()
+    def request(self, method, params):
+        self.id += 1
+        self.send({"id": self.id, "method": method, "params": params})
+        while True:
+            response = self.responses.get(timeout=60)
+            if isinstance(response, Exception):
+                raise response
+            if response.get("id") == self.id:
+                if "error" in response:
+                    raise RuntimeError(f"{method}: {response['error']}")
+                return response["result"]
+    def initialize(self, write):
+        self.request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                   "clientInfo": {"name": "minierp-smoke", "version": "1.0"}})
+        self.send({"method": "notifications/initialized"})
+        tools = self.request("tools/list", {})["tools"]
+        assert {x["name"] for x in tools} == READ | (WRITE if write else set()), tools
+        assert all(x.get("annotations", {}).get("readOnlyHint") is True
+                   for x in tools if x["name"] in READ | {"get_quotation_context", "preview_quotation"})
+    def call(self, name, arguments, fail=False):
+        result = self.request("tools/call", {"name": name, "arguments": arguments})
+        if fail:
+            assert result.get("isError"), f"{name}: expected rejection {result}"
+            return
+        assert not result.get("isError"), f"{name}: {result}"
+        return json.loads(next(x["text"] for x in result["content"] if x["type"] == "text"))
+    def __enter__(self):
+        return self
+    def __exit__(self, *_):
+        self.process.stdin.close()
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.process.stdout.close()
 
-threading.Thread(target=read_stdout, daemon=True).start()
+def run(directory):
+    subprocess.run(["dotnet", str(DLL), "--seed-demo", str(directory)], check=True)
+    with Client(directory, False) as client:
+        client.initialize(False)
+        customer = client.call("search_customers", {"keyword": "Example Automation"})["results"][0]
+        assert client.call("search_articles", {"keyword": "DEMO-RK"})["totalMatches"] == 2
+        assert client.call("get_customer_quotations", {"customerId": customer["id"]})["totalMatches"] == 0
+        assert not client.call("get_quotation", {"quotationId": 2147483647})["found"]
+    print("PASS: read-only isolation and discovery")
 
-def send(message):
-    process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
-    process.stdin.flush()
+    with Client(directory, True) as client:
+        client.initialize(True)
+        customer = client.call("search_customers", {"keyword": "Example Automation"})["results"][0]
+        a = client.call("search_articles", {"keyword": "DEMO-RK3568"})["results"][0]
+        b = client.call("search_articles", {"keyword": "DEMO-RK3588"})["results"][0]
+        context = client.call("get_quotation_context", {"customerId": customer["id"]})
+        args = {"customerId": customer["id"], "userId": context["users"][0]["id"],
+                "contactId": context["customer"]["contacts"][0]["id"], "currency": "USD",
+                "items": [{"articleId": a["id"], "quantity": 10},
+                          {"articleId": b["id"], "quantity": 2}]}
+        def count():
+            return client.call("get_customer_quotations", {"customerId": customer["id"]})["totalMatches"]
+        client.call("preview_quotation", dict(args, items=[]), fail=True)
+        client.call("preview_quotation", dict(args, items=[{"articleId": 2147483647, "quantity": 1}]), fail=True)
+        client.call("create_quotation", {"previewId": "not-a-token", "confirmed": True}, fail=True)
+        stale = client.call("preview_quotation", args)
+        assert stale["quotation"]["summary"]["totalAmount"] == 1400
+        assert count() == 0 and not stale["saved"]
+        with sqlite3.connect(directory / "catalog.db") as db:
+            db.execute("UPDATE Articles SET Price = ? WHERE Id = ?", ("770", a["id"]))
+        client.call("create_quotation", {"previewId": stale["previewId"], "confirmed": True}, fail=True)
+        assert count() == 0
+        with sqlite3.connect(directory / "catalog.db") as db:
+            db.execute("UPDATE Articles SET Price = ? WHERE Id = ?", ("700", a["id"]))
+        preview = client.call("preview_quotation", args)
+        assert count() == 0
+        token = preview["previewId"]
+        client.call("create_quotation", {"previewId": token, "confirmed": False}, fail=True)
+        assert count() == 0
+        saved = client.call("create_quotation", {"previewId": token, "confirmed": True})
+        summary = saved["quotation"]["summary"]
+        assert saved["saved"] and summary["id"] > 0 and "DEMO" in summary["number"]
+        assert summary["totalAmount"] == 1400 and summary["currency"] == "USD"
+        assert count() == 1
+        again = client.call("create_quotation", {"previewId": token, "confirmed": True})
+        assert again["replay"] and again["quotation"]["summary"]["id"] == summary["id"]
+        assert count() == 1
+        retrieved = client.call("get_quotation", {"quotationId": summary["id"]})
+        assert retrieved["totalAmount"] == 1400 and retrieved["items"][0]["unitPrice"] == 100
+        exported = client.call("export_quotation", {"quotationId": summary["id"]})
+        pdf = pathlib.Path(exported["pdfPath"])
+        xlsx = pathlib.Path(exported["xlsxPath"])
+        assert pdf.read_bytes().startswith(b"%PDF")
+        with zipfile.ZipFile(xlsx) as workbook:
+            xml = b"".join(workbook.read(name) for name in workbook.namelist()
+                           if name.startswith("xl/") and name.endswith(".xml"))
+            assert b"DEMO-RK3568" in xml and b"DEMO-RK3588" in xml
+            assert b"Example Automation GmbH" in xml
+        print(f"PASS: reviewed quote {summary['number']}, USD {summary['totalAmount']}, exactly one saved")
+        print(f"PDF: {pdf}\nXLSX: {xlsx}")
 
-def request(id_, method, params):
-    send({"id": id_, "method": method, "params": params})
-    while True:
-        response = responses.get(timeout=30)
-        if isinstance(response, Exception):
-            raise response
-        if response.get("id") == id_:
-            if "error" in response:
-                raise RuntimeError(f"{method}: protocol error")
-            return response["result"]
-
-def call(id_, name, arguments):
-    result = request(id_, "tools/call", {"name": name, "arguments": arguments})
-    assert not result.get("isError"), f"{name}: tool error"
-    content = next(x["text"] for x in result["content"] if x["type"] == "text")
-    return json.loads(content)
-
-try:
-    request(1, "initialize", {"protocolVersion": "2025-11-25",
-                             "capabilities": {},
-                             "clientInfo": {"name": "minierp-smoke", "version": "1.0"}})
-    send({"method": "notifications/initialized"})
-    tools = request(2, "tools/list", {})["tools"]
-    assert {x["name"] for x in tools} == {
-        "search_customers", "search_articles", "get_customer_quotations", "get_quotation"
-    }
-    assert all(x.get("annotations", {}).get("readOnlyHint") is True for x in tools)
-    keyword = os.environ.get("MINIERP_SMOKE_KEYWORD", "MCP_SMOKE_NO_MATCH_7A88")
-    assert "results" in call(3, "search_customers", {"keyword": keyword, "limit": 1})
-    assert "results" in call(4, "search_articles", {"keyword": keyword, "limit": 1})
-    assert "found" in call(5, "get_customer_quotations", {"customerId": 2147483647})
-    assert "found" in call(6, "get_quotation", {"quotationId": 2147483647})
-    print("PASS: MCP initialization, four read-only tools, database calls")
-finally:
-    process.stdin.close()
-    try:
-        process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--demo-dir", type=pathlib.Path, help="Keep the synthetic ERP and exports in this NEW/EMPTY directory")
+    args = parser.parse_args()
+    if not DLL.is_file():
+        raise SystemExit("Build MiniERP.McpServer in Release first.")
+    if args.demo_dir:
+        run(args.demo_dir.resolve())
+    else:
+        with tempfile.TemporaryDirectory(prefix="minierp-mcp-") as temp:
+            run(pathlib.Path(temp) / "MiniERP")

@@ -39,3 +39,5 @@ public sealed record QuotationDetailDto(
     string? SalesPhone, string? SalesEmail, string? DeliveryTerm,
     string? PaymentTerm, string? LeadTime, string? Remarks,
     IReadOnlyList<QuotationItemDto> Items);
+
+public sealed record QuotationCreatePreview(QuotationDetailDto Detail, string Stamp);

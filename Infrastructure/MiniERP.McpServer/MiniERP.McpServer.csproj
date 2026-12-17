@@ -10,5 +10,6 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.3" />
     <ProjectReference Include="../MiniERP.Infrastructure/MiniERP.Infrastructure.csproj" />
     <ProjectReference Include="../../Application/MiniERP.Application/MiniERP.ApplicationLayer.csproj" />
+    <ProjectReference Include="../../Documents/MiniERP.Documents/MiniERP.Documents.csproj" />
   </ItemGroup>
 </Project>
