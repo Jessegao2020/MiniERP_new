@@ -12,6 +12,7 @@ public sealed record InvoiceBankSelection(IReadOnlyList<InvoiceBankOption> Optio
     public string OptionsStamp { get; init; } = "";
     public bool IsDraftReview { get; init; }
     public bool Finalizing { get; init; }
+    public bool DestinationChanged { get; init; }
 }
 
 /// <summary>Only new invoices can opt in. Stored state is authoritative for later edits.</summary>

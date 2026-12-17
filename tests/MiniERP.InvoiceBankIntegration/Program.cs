@@ -165,6 +165,39 @@ try
         CheckExports(draft, locked, "TEST-USD-1551", alternate.AccountNumber, draft.InvoiceNumber);
     }
 
+    var multi = InvoiceDoc("PI-EDIT-CURRENCY", InvoiceType.Proforma);
+    var initialOptions = await Workflow(w => w.GetBankSelectionAsync(multi.Type, "USD"));
+    await WritePayment(multi, alternate.Id, new InvoicePaymentEdit(true, initialOptions.OptionsStamp));
+    var originalLineId = multi.Items.Single().Id;
+    var cnyOptions = await Workflow(w => w.GetBankSelectionAsync(multi.Type, "CNY"));
+    var toCny = new InvoicePaymentEdit(true, cnyOptions.OptionsStamp,
+        SavedStamp: InvoiceBankSelectionRules.SavedStamp(multi));
+    multi.Currency = "CNY";
+    multi.Items.Single().Currency = "CNY";
+    multi.Items.Single().UnitPrice = 700m;
+    await Rejected(() => WritePayment(multi, null, toCny with { KeepSavedBank = true }),
+        "draft cannot carry USD bank into CNY", "new currency");
+    var cnyReview = await Workflow(w => w.ReviewPaymentAsync(multi, null, toCny));
+    Check(cnyReview.RequiresConfirmation && cnyReview.TargetPaymentDisplay.Contains("No bank"),
+        "currency review shows missing bank");
+    await WritePayment(multi, null, toCny, cnyReview.ConfirmationToken);
+    var cnySaved = (await With<IInvoiceService, Invoice?>(s => s.GetInvoiceByIdAsync(multi.Id)))!;
+    Check(cnySaved.Items.Single().Id == originalLineId && cnySaved.Currency == "CNY" &&
+        (await Snapshot(multi)).Snapshot.Bank is null, "draft currency change preserves line ID and clears old bank");
+    var toManual = toCny with { SavedStamp = InvoiceBankSelectionRules.SavedStamp(cnySaved) };
+    cnySaved.BankInformation = "Synthetic CNY instructions A";
+    var manualReview = await Workflow(w => w.ReviewPaymentAsync(cnySaved, null, toManual));
+    Check(manualReview.RequiresConfirmation && manualReview.UsesManualBankInformation, "manual override requires review");
+    cnySaved.BankInformation = "Synthetic CNY instructions B";
+    await Rejected(() => WritePayment(cnySaved, null, toManual, manualReview.ConfirmationToken),
+        "changed manual instructions invalidate confirmation", "confirm the current draft");
+    var manualFinal = toManual with { KeepDraft = false };
+    var updatedReview = await Workflow(w => w.ReviewPaymentAsync(cnySaved, null, manualFinal));
+    await WritePayment(cnySaved, null, manualFinal, updatedReview.ConfirmationToken);
+    cnySaved.BankInformation = "";
+    await Rejected(async () => { await Workflow(w => w.SavePreparedAsync(cnySaved, false)); },
+        "locked manual payment cannot be cleared", "locked");
+
     var changedManual = (await With<IInvoiceService, Invoice?>(s => s.GetInvoiceByIdAsync(converted.Id)))!;
     changedManual.BankInformation = "Unreviewed override";
     await Rejected(async () => { await Workflow(w => w.SavePreparedAsync(changedManual, false)); },

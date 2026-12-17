@@ -148,7 +148,7 @@ public static class InvoiceBankSelectionRules
             next.Bank, next.InvoiceBankSelectionExplicit, From = from, To = to }) : null;
         return (new InvoiceBankSelection([], next.Bank?.AccountId, confirm,
             Display(from), Display(to), token, manual, next.ShowBank)
-            { IsDraftReview = true, Finalizing = !edit.KeepDraft }, next);
+            { IsDraftReview = true, Finalizing = !edit.KeepDraft, DestinationChanged = from != to }, next);
     }
 
     private static Payment EffectivePayment(CompanyBankSnapshot? bank, string? manual, bool showBank, bool legacy)

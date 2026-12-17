@@ -327,14 +327,14 @@ public partial class InvoiceEditorView : UserControl
             comparison.TargetPaymentDisplay, StringComparison.Ordinal);
         if (comparison.IsDraftReview)
         {
-            var warning = sameSummary && !comparison.Finalizing
-                ? "The masked summaries look alike. Verify the payment details before saving.\n\n" : "";
+            var warning = sameSummary && comparison.DestinationChanged
+                ? "Payment details differ despite matching summaries. Cancel and verify them if unsure.\n\n" : "";
             return ConfirmationDialog.ShowAsync(this, comparison.Finalizing ? "Finalize payment" : "Change draft payment",
                 $"Saved: {comparison.SourcePaymentDisplay}\nProposed: {comparison.TargetPaymentDisplay}\n\n" +
                 warning + (comparison.Finalizing
                     ? "Save and permanently lock payment and currency? You can then export or convert this document."
                     : "Save these payment changes to the draft?"),
-                comparison.Finalizing ? "Finalize" : "Save draft", "Cancel", width: 540, height: 300);
+                comparison.Finalizing ? "Finalize" : "Save draft", "Cancel", width: 540, height: warning.Length > 0 ? 350 : 300);
         }
         return ConfirmationDialog.ShowAsync(this, "Confirm payment destination",
             $"This commercial invoice will carry different payment information from its source PI.\n\n" +
