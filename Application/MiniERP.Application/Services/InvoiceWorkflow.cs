@@ -66,6 +66,9 @@ public sealed class InvoiceWorkflow : IInvoiceWorkflow
         return Detail(invoice);
     }
 
+    public Task<InvoiceBankSelection> ReviewPaymentAsync(Invoice invoice, Guid? selectedId, InvoicePaymentEdit edit)
+        => _invoices.ReviewPaymentAsync(invoice, selectedId, edit);
+
     public Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
         int? sourceProformaId = null, Guid? selectedAccountId = null, string? bankInformation = null)
         => _invoices.GetBankSelectionAsync(type, currency, sourceProformaId, selectedAccountId, bankInformation);
@@ -95,13 +98,13 @@ public sealed class InvoiceWorkflow : IInvoiceWorkflow
     }
 
     public async Task<string?> SavePreparedAsync(Invoice invoice, bool isNew, int? contactId = null,
-        Guid? selectedBankAccountId = null, string? bankConfirmationToken = null)
+        Guid? selectedBankAccountId = null, string? bankConfirmationToken = null, InvoicePaymentEdit? paymentEdit = null)
     {
         ArgumentNullException.ThrowIfNull(invoice);
         _policy.Validate();
         if (isNew ? invoice.Id != 0 : invoice.Id <= 0) return "Invoice identity does not match the requested operation.";
-        if (!isNew && (selectedBankAccountId is not null || bankConfirmationToken is not null))
-            return "Bank account selection is only available before the first save.";
+        if (!isNew && paymentEdit is null && (selectedBankAccountId is not null || bankConfirmationToken is not null))
+            return "Only a saved payment draft can change accounts.";
         var previous = isNew ? null : await RequireInvoiceAsync(invoice.Id);
         if (invoice.Type is not (InvoiceType.Proforma or InvoiceType.Commercial)) return "Unsupported invoice type.";
         if (previous is not null && invoice.Type != previous.Type) return "Use conversion to change document type.";
@@ -136,7 +139,9 @@ public sealed class InvoiceWorkflow : IInvoiceWorkflow
         invoice.InvoiceNumber = invoice.InvoiceNumber.Trim();
         var same = await _invoices.GetInvoiceByNumberAsync(invoice.InvoiceNumber);
         if (same is not null && (isNew || same.Id != invoice.Id)) return "Document number already exists.";
-        if (isNew) await _invoices.CreateInvoiceAsync(invoice, selectedBankAccountId, bankConfirmationToken);
+        if (isNew) await _invoices.CreateInvoiceAsync(invoice, selectedBankAccountId, bankConfirmationToken, paymentEdit);
+        else if (paymentEdit is not null)
+            await _invoices.UpdatePaymentAsync(invoice, selectedBankAccountId, bankConfirmationToken, paymentEdit);
         else await _invoices.UpdateInvoiceAsync(invoice);
         return null;
     }

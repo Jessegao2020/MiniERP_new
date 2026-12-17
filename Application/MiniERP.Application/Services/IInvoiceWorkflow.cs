@@ -7,6 +7,8 @@ public interface IInvoiceWorkflow
 {
     Task<InvoiceDetailDto> CreateAsync(InvoiceRequest request);
     Task<InvoiceDetailDto> UpdateAsync(int id, InvoiceRequest request);
+    Task<InvoiceBankSelection> ReviewPaymentAsync(Invoice invoice, Guid? selectedId, InvoicePaymentEdit edit);
+
     Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
         int? sourceProformaId = null, Guid? selectedAccountId = null, string? bankInformation = null);
     Task<InvoiceDetailDto> ConvertAsync(DocumentSourceType sourceType, int sourceId, InvoiceType targetType,
@@ -16,5 +18,5 @@ public interface IInvoiceWorkflow
     Task DeleteAsync(int id);
     // Trusted desktop edit-buffer adapter only; never bind remote input to entities.
     Task<string?> SavePreparedAsync(Invoice invoice, bool isNew, int? contactId = null,
-        Guid? selectedBankAccountId = null, string? bankConfirmationToken = null);
+        Guid? selectedBankAccountId = null, string? bankConfirmationToken = null, InvoicePaymentEdit? paymentEdit = null);
 }

@@ -29,13 +29,46 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
     private bool _showsConfiguredBank = true;
     private bool _saving;
 
-    public sealed record InvoiceBankChoice(Guid? AccountId, string Display)
+    private string _optionsStamp = "";
+    private string? _savedStamp;
+    private CompanySnapshot? _savedSnapshot;
+    private bool _keepPaymentDraft;
+    public bool IsPaymentDraft => _savedSnapshot?.PaymentState == InvoicePaymentState.Draft;
+    public bool CanEditPayment => IsNew || IsPaymentDraft;
+    public bool KeepPaymentDraft
+    {
+        get => _keepPaymentDraft;
+        set
+        {
+            if (_keepPaymentDraft == value) return;
+            _keepPaymentDraft = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DraftNotice));
+        }
+    }
+
+    public string DraftNotice => KeepPaymentDraft
+        ? "Payment draft. To export or convert, clear this option and save to lock payment and currency."
+        : IsPaymentDraft ? "Saving will permanently lock payment and currency."
+        : "Enable before the first save to allow later changes to the bank account.";
+    public string SavedPayment => _savedSnapshot is null ? "" :
+        "Saved payment: " + _savedDisplay + (IsPaymentDraft ? " (draft)" : "");
+    private string _savedDisplay = "";
+
+    public bool CanUseDocument()
+    {
+        if (!KeepPaymentDraft && !IsPaymentDraft) return true;
+        Status = "Finalize payment first. In Price / Terms, clear the payment draft option and save.";
+        return false;
+    }
+
+    public sealed record InvoiceBankChoice(Guid? AccountId, string Display, bool Preserve = false)
     {
         public override string ToString() => Display;
     }
 
     public ObservableCollection<InvoiceBankChoice> BankChoices { get; } = new();
-    public bool CanChooseBankAccount => IsNew && BankChoices.Count > 0;
+    public bool CanChooseBankAccount => CanEditPayment && BankChoices.Count > 0;
     public InvoiceBankChoice? SelectedBankChoice
     {
         get => _selectedBankChoice;
@@ -65,12 +98,13 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         get
         {
             if (!string.IsNullOrWhiteSpace(BankInformation))
-                return SelectedBankChoice?.AccountId is not null
+                return SelectedBankChoice?.AccountId is not null ||
+                    (SelectedBankChoice?.Preserve == true && _savedSnapshot?.InvoiceBankSelectionExplicit == true)
                     ? "Clear the manual bank information on the Text tab, or choose Automatic."
                     : "The manual bank information on the Text tab replaces the configured bank account in the export.";
             if (!_showsConfiguredBank)
                 return "Company settings hide the configured bank account on this document's exports.";
-            return "Only active accounts in the document currency are shown. The selection is stored when first saved.";
+            return "Only active accounts in the document currency are available for selection.";
         }
     }
 
@@ -183,7 +217,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
     {
         _settings = settings;
         IsNew = source is null || source.Id == 0;
-        HasLockedBankSelection = !IsNew && HasExplicitBankSnapshot(source?.CompanySnapshotJson);
+        if (!IsNew) ReadSavedPayment(source!);
         var policy = settings.GetInvoicePolicy();
         var currentRate = policy.CnyPerUsd ?? 0m;
         Invoice = source is null
@@ -204,14 +238,21 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
             AddRow(new InvoiceItemRowViewModel(item));
     }
 
-    private static bool HasExplicitBankSnapshot(string? json)
+    private void ReadSavedPayment(Invoice saved)
     {
-        if (string.IsNullOrWhiteSpace(json)) return false;
-        try { return CompanySnapshotRules.Parse(json).InvoiceBankSelectionExplicit; }
+        if (string.IsNullOrWhiteSpace(saved.CompanySnapshotJson)) return;
+        try
+        {
+            _savedSnapshot = CompanySnapshotRules.Parse(saved.CompanySnapshotJson);
+            _savedDisplay = InvoiceBankSelectionRules.SavedDisplay(_savedSnapshot, saved.BankInformation);
+            _savedStamp = InvoiceBankSelectionRules.SavedStamp(saved);
+            KeepPaymentDraft = IsPaymentDraft;
+            HasLockedBankSelection = !IsPaymentDraft && (_savedSnapshot.InvoiceBankSelectionExplicit ||
+                _savedSnapshot.PaymentState == InvoicePaymentState.Locked);
+        }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
         {
-            // Do not let the operator edit payment fields when the saved snapshot is unreadable.
-            return true;
+            HasLockedBankSelection = true;
         }
     }
 
@@ -253,10 +294,10 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
 
     public async Task ReloadBankChoicesAsync(bool resetSelection = false)
     {
-        if (!IsNew) return;
+        if (!CanEditPayment) return;
         var request = ++_bankOptionsRequest;
         var currency = Currency;
-        var previousId = resetSelection ? null : SelectedBankChoice?.AccountId;
+        var previous = resetSelection ? null : SelectedBankChoice;
         _bankOptionsReady = false;
         BankChoices.Clear();
         SelectedBankChoice = null;
@@ -266,8 +307,11 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
             using var scope = App.Services.CreateScope();
             var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
             var selection = await workflow.GetBankSelectionAsync(Invoice.Type, currency);
-            if (request != _bankOptionsRequest || !IsNew || currency != Currency) return;
+            if (request != _bankOptionsRequest || !CanEditPayment || currency != Currency) return;
 
+            _optionsStamp = selection.OptionsStamp;
+            if (IsPaymentDraft && _savedSnapshot?.Currency == currency)
+                BankChoices.Add(new InvoiceBankChoice(null, "Keep saved payment · " + _savedDisplay, true));
             _showsConfiguredBank = selection.ShowsConfiguredBank;
             var defaultOption = selection.Options.FirstOrDefault(option => option.IsDefault);
             BankChoices.Add(new InvoiceBankChoice(null, !selection.ShowsConfiguredBank
@@ -280,7 +324,8 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
                     BankChoices.Add(new InvoiceBankChoice(option.AccountId,
                         BankChoiceCaption(option.Label, option.BankName, option.MaskedAccountNumber)));
 
-            SelectedBankChoice = BankChoices.FirstOrDefault(choice => choice.AccountId == previousId);
+            SelectedBankChoice = previous is null ? BankChoices.FirstOrDefault() :
+                BankChoices.FirstOrDefault(choice => choice.AccountId == previous.AccountId && choice.Preserve == previous.Preserve);
             _bankOptionsReady = true;
             OnPropertyChanged(nameof(CanChooseBankAccount));
             OnPropertyChanged(nameof(BankSelectionNotice));
@@ -289,7 +334,7 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         }
         catch (Exception)
         {
-            if (request == _bankOptionsRequest && IsNew)
+            if (request == _bankOptionsRequest && CanEditPayment)
                 Status = "Could not load eligible bank accounts. Reopen this document and try again.";
         }
     }
@@ -339,12 +384,12 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
     public async Task<bool> SaveAsync(Func<InvoiceBankSelection, Task<bool>> confirmBankChange)
     {
         if (_saving) return false;
-        if (IsNew && (!_bankOptionsReady || SelectedBankChoice is null))
+        if (CanEditPayment && (!_bankOptionsReady || SelectedBankChoice is null))
         {
             Status = "Choose a bank account or Automatic before saving.";
             return false;
         }
-        if (IsNew && SelectedBankChoice?.AccountId is not null && !string.IsNullOrWhiteSpace(BankInformation))
+        if (CanEditPayment && SelectedBankChoice?.AccountId is not null && !string.IsNullOrWhiteSpace(BankInformation))
         {
             Status = "Clear the manual bank information on the Text tab, or choose Automatic.";
             return false;
@@ -355,39 +400,42 @@ public sealed class InvoiceEditorViewModel : INotifyPropertyChanged
         {
             using var scope = App.Services.CreateScope();
             var workflow = scope.ServiceProvider.GetRequiredService<IInvoiceWorkflow>();
-            var selectedBankId = IsNew ? SelectedBankChoice?.AccountId : null;
-            string? bankConfirmationToken = null;
-            if (IsNew && Invoice.Type == InvoiceType.Commercial &&
-                Invoice.SourceDocumentType == DocumentSourceType.ProformaInvoice &&
-                Invoice.SourceDocumentId is > 0)
-            {
-                var comparison = await workflow.GetBankSelectionAsync(Invoice.Type, Currency,
+            var choice = CanEditPayment ? SelectedBankChoice : null;
+            var selectedBankId = choice?.AccountId;
+            var edit = choice is null ? null : new InvoicePaymentEdit(KeepPaymentDraft, _optionsStamp,
+                choice.Preserve, IsPaymentDraft ? _savedStamp : null);
+            InvoiceBankSelection? comparison = null;
+            if (IsPaymentDraft && edit is not null)
+                comparison = await workflow.ReviewPaymentAsync(Invoice, selectedBankId, edit);
+            else if (IsNew && Invoice.Type == InvoiceType.Commercial &&
+                Invoice.SourceDocumentType == DocumentSourceType.ProformaInvoice && Invoice.SourceDocumentId is > 0)
+                comparison = await workflow.GetBankSelectionAsync(Invoice.Type, Currency,
                     Invoice.SourceDocumentId, selectedBankId, Invoice.BankInformation);
-                if (comparison.RequiresConfirmation)
-                {
-                    if (!await confirmBankChange(comparison))
-                    {
-                        Status = "Save cancelled. No commercial invoice was created.";
-                        return false;
-                    }
-                    bankConfirmationToken = comparison.ConfirmationToken;
-                }
+
+            if (comparison?.RequiresConfirmation == true && !await confirmBankChange(comparison))
+            {
+                Status = "Save cancelled. No changes were written.";
+                return false;
             }
             var error = await workflow.SavePreparedAsync(Invoice, IsNew, SelectedCustomerContact?.Id,
-                selectedBankId, bankConfirmationToken);
+                selectedBankId, comparison?.ConfirmationToken, edit);
             if (error is not null) { Status = error; return false; }
-            if (IsNew && selectedBankId is not null)
-            {
-                HasLockedBankSelection = true;
-                OnPropertyChanged(nameof(HasLockedBankSelection));
-            }
             IsNew = false;
+            ReadSavedPayment(Invoice);
             OnPropertyChanged(nameof(IsNew));
+            OnPropertyChanged(nameof(IsPaymentDraft));
+            OnPropertyChanged(nameof(CanEditPayment));
+            OnPropertyChanged(nameof(HasLockedBankSelection));
+            OnPropertyChanged(nameof(SavedPayment));
+            OnPropertyChanged(nameof(DraftNotice));
             OnPropertyChanged(nameof(CanChooseBankAccount));
+            if (IsPaymentDraft) await ReloadBankChoicesAsync(resetSelection: true);
             var savedItems = Invoice.Items.OrderBy(item => item.SortOrder).ToList();
             for (var index = 0; index < Items.Count; index++)
                 Items[index].AcceptSavedIdentity(savedItems[index].Id);
-            Status = "Saved.";
+            Status = IsPaymentDraft
+                ? _bankOptionsReady ? "Payment draft saved." : "Draft saved. Reopen to reload bank accounts."
+                : "Saved.";
             return true;
         }
         catch (Exception ex) { Status = $"Save failed: {ex.Message}"; return false; }

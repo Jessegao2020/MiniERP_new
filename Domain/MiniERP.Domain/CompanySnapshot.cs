@@ -11,12 +11,16 @@ public interface ICompanySnapshotDocument
 public sealed record CompanyBankSnapshot(Guid? AccountId, string Currency, string Beneficiary,
     string BankName, string BankAddress, string AccountNumber, string SwiftCode, string IntermediaryBank);
 
+// Missing in older JSON = Standard. Never infer draft status from missing downstream records.
+public enum InvoicePaymentState { Standard, Draft, Locked }
+
 public sealed record CompanySnapshot(int Version, Guid? CompanyId, int? ProfileRevision,
     DateTime CapturedUtc, bool LegacyReconstruction, string Name, string Tagline, string Street,
     string PostalCode, string City, string Country, string Website, string? LogoHash,
     string Currency, bool ShowBank, CompanyBankSnapshot? Bank)
 {
-    /// <summary>True only for PI/invoices with an intentional account choice at their first save.</summary>
+    public InvoicePaymentState PaymentState { get; init; }
+    /// <summary>Whether this invoice's saved account was explicitly selected.</summary>
     public bool InvoiceBankSelectionExplicit { get; init; }
 }
 

@@ -28,6 +28,10 @@ public sealed class CompanySnapshotStore(ApplicationDbContext db) : ICompanySnap
 
     public async Task CaptureNewAsync(ICompanySnapshotDocument document)
     {
+        if (document is Contract contract)
+            await EnsureSourceReadyAsync(contract.SourceDocumentType, contract.SourceDocumentId);
+        if (document is PackingList packing)
+            await EnsureSourceReadyAsync(packing.SourceDocumentType, packing.SourceDocumentId);
         // Never trust a cloned/incoming snapshot on a new document.
         var profile = await ProfileAsync();
         var (kind, currency) = await IdentityAsync(document);
@@ -44,8 +48,22 @@ public sealed class CompanySnapshotStore(ApplicationDbContext db) : ICompanySnap
         return InvoiceBankSelectionRules.Resolve(profile, type, currency, source, selectedAccountId, bankInformation).Selection;
     }
 
-    public async Task CaptureInvoiceAsync(Invoice invoice, Guid? selectedAccountId, string? confirmationToken)
+    private async Task EnsureSourceReadyAsync(DocumentSourceType kind, int? id)
     {
+        if (id is null || kind is not (DocumentSourceType.ProformaInvoice or DocumentSourceType.CommercialInvoice)) return;
+        var json = await db.Invoices.Where(i => i.Id == id).Select(i => i.CompanySnapshotJson).SingleOrDefaultAsync();
+        if (json is not null && CompanySnapshotRules.Parse(json).PaymentState == InvoicePaymentState.Draft)
+            throw new InvalidOperationException("Finalize the source invoice payment before creating downstream documents.");
+    }
+
+    public async Task<(InvoiceBankSelection Selection, CompanySnapshot Snapshot)> ReviewPaymentAsync(
+        Invoice current, Invoice proposed, Guid? selectedId, InvoicePaymentEdit edit)
+        => InvoiceBankSelectionRules.ReviewDraft(await ProfileAsync(), current, proposed, selectedId, edit);
+
+    public async Task CaptureInvoiceAsync(Invoice invoice, Guid? selectedAccountId, string? confirmationToken,
+        InvoicePaymentEdit? edit)
+    {
+        await EnsureSourceReadyAsync(invoice.SourceDocumentType, invoice.SourceDocumentId);
         var profile = await ProfileAsync();
         var source = await GetSourceProformaAsync(invoice.Type == InvoiceType.Commercial &&
             invoice.SourceDocumentType == DocumentSourceType.ProformaInvoice
@@ -53,6 +71,16 @@ public sealed class CompanySnapshotStore(ApplicationDbContext db) : ICompanySnap
                 : null);
         var (selection, bank) = InvoiceBankSelectionRules.Resolve(profile, invoice.Type, invoice.Currency, source,
             selectedAccountId, invoice.BankInformation);
+        if (edit is not null)
+        {
+            InvoiceBankSelectionRules.CheckOptions(edit, selection.OptionsStamp);
+            if (edit.KeepSavedBank || edit.SavedStamp is not null)
+                throw new InvalidOperationException("New invoices cannot reuse saved payment instructions.");
+            if (edit.KeepDraft && (profile is null || string.IsNullOrWhiteSpace(profile.Name)))
+                throw new InvalidOperationException("Set the company name before saving a payment draft.");
+        }
+        InvoiceBankSelectionRules.ValidateBeneficiary(bank, profile?.Name ?? "", selection.ShowsConfiguredBank,
+            selection.UsesManualBankInformation);
         if (selection.RequiresConfirmation && confirmationToken is null)
             throw new InvalidOperationException("Confirm the payment destination change from the source PI before saving.");
         if (!string.Equals(confirmationToken, selection.ConfirmationToken, StringComparison.Ordinal))
@@ -62,7 +90,11 @@ public sealed class CompanySnapshotStore(ApplicationDbContext db) : ICompanySnap
         var hash = await StoreLogoAsync(profile?.ShowLogo == true ? profile.LogoBase64 : null);
         invoice.CompanySnapshotJson = CompanySnapshotRules.Serialize(
             CompanySnapshotRules.Capture(profile, kind, currency, hash) with
-            { Bank = bank, InvoiceBankSelectionExplicit = selectedAccountId is not null });
+            {
+                Bank = bank, InvoiceBankSelectionExplicit = selectedAccountId is not null,
+                PaymentState = edit?.KeepDraft == true ? InvoicePaymentState.Draft :
+                    source is not null ? InvoicePaymentState.Locked : InvoicePaymentState.Standard
+            });
     }
 
     private async Task<Invoice?> GetSourceProformaAsync(int? sourceProformaId)

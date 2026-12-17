@@ -26,6 +26,15 @@ public sealed class InvoiceRepository : Repository<Invoice>, IInvoiceRepository
     public async Task<IEnumerable<Invoice>> GetByCustomerIdAsync(int customerId)
         => await Query().Where(i => i.CustomerId == customerId).OrderByDescending(i => i.InvoiceDate).ToListAsync();
 
+    public async Task<InvoiceBankSelection> ReviewPaymentAsync(Invoice invoice, Guid? selectedId, InvoicePaymentEdit edit)
+    {
+        var current = await GetByIdAsync(invoice.Id) ?? throw new InvalidOperationException("Invoice no longer exists.");
+        return (await new CompanySnapshotStore(_context).ReviewPaymentAsync(current, invoice, selectedId, edit)).Selection;
+    }
+
+    public Task UpdatePaymentAsync(Invoice invoice, Guid? selectedId, string? token, InvoicePaymentEdit edit)
+        => UpdateCoreAsync(invoice, selectedId, token, edit);
+
     public Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
         int? sourceProformaId, Guid? selectedAccountId, string? bankInformation)
         => new CompanySnapshotStore(_context).GetInvoiceBankSelectionAsync(type, currency, sourceProformaId,
@@ -33,7 +42,7 @@ public sealed class InvoiceRepository : Repository<Invoice>, IInvoiceRepository
 
     public override Task<Invoice> AddAsync(Invoice entity) => AddWithBankSelectionAsync(entity, null, null);
 
-    public async Task<Invoice> AddWithBankSelectionAsync(Invoice invoice, Guid? selectedBankAccountId, string? bankConfirmationToken)
+    public async Task<Invoice> AddWithBankSelectionAsync(Invoice invoice, Guid? selectedBankAccountId, string? bankConfirmationToken, InvoicePaymentEdit? paymentEdit = null)
     {
         if (invoice.Id != 0) throw new InvalidOperationException("Bank selection is only available before the first save.");
         // SQLite's transaction covers the source/profile re-read, the selected snapshot,
@@ -41,34 +50,60 @@ public sealed class InvoiceRepository : Repository<Invoice>, IInvoiceRepository
         // replace the destination after confirmation but before the save.
         await using var transaction = _context.Database.CurrentTransaction is null
             ? await _context.Database.BeginTransactionAsync() : null;
-        await new CompanySnapshotStore(_context).CaptureInvoiceAsync(invoice, selectedBankAccountId, bankConfirmationToken);
+        await new CompanySnapshotStore(_context).CaptureInvoiceAsync(invoice, selectedBankAccountId, bankConfirmationToken, paymentEdit);
         await _dbSet.AddAsync(invoice);
         await _context.SaveChangesAsync();
         if (transaction is not null) await transaction.CommitAsync();
         return invoice;
     }
 
-    public override async Task UpdateAsync(Invoice invoice)
+    public override Task UpdateAsync(Invoice invoice) => UpdateCoreAsync(invoice, null, null, null);
+
+    private async Task UpdateCoreAsync(Invoice invoice, Guid? selectedId, string? token, InvoicePaymentEdit? edit)
     {
+        await using var transaction = _context.Database.CurrentTransaction is null
+            ? await _context.Database.BeginTransactionAsync() : null;
+        // Do not review a tracked version retained from an earlier operation in this scope.
+        if (_dbSet.Local.Any(i => i.Id == invoice.Id))
+        {
+            var tracked = _dbSet.Local.Single(i => i.Id == invoice.Id);
+            var persisted = await _dbSet.AsNoTracking().SingleOrDefaultAsync(i => i.Id == invoice.Id);
+            if (persisted is null || persisted.CompanySnapshotJson != tracked.CompanySnapshotJson ||
+                persisted.BankInformation != tracked.BankInformation || persisted.Currency != tracked.Currency)
+                throw new InvalidOperationException("Saved payment information changed. Reopen the document.");
+        }
         var existing = await _dbSet.Include(i => i.Items).FirstOrDefaultAsync(i => i.Id == invoice.Id)
             ?? throw new InvalidOperationException($"Invoice {invoice.Id} no longer exists.");
 
-        if (existing.CompanySnapshotJson is { } snapshotJson &&
-            CompanySnapshotRules.Parse(snapshotJson).InvoiceBankSelectionExplicit &&
-            !string.Equals(existing.BankInformation?.Trim(), invoice.BankInformation?.Trim(), StringComparison.Ordinal) &&
-            (!string.IsNullOrWhiteSpace(existing.BankInformation) || !string.IsNullOrWhiteSpace(invoice.BankInformation)))
-            throw new InvalidOperationException("Bank Information is locked after the first save of an invoice with a selected bank account.");
-
-        if (existing.Currency != invoice.Currency &&
-            await new DocumentCurrencyGuard(_context).HasDownstreamAsync(
-                existing.Type == InvoiceType.Proforma ? DocumentSourceType.ProformaInvoice : DocumentSourceType.CommercialInvoice,
-                invoice.Id))
-            throw new InvalidOperationException("Cannot change currency: this invoice has downstream sales documents.");
-
-        await new CompanySnapshotStore(_context).PreserveOnUpdateAsync(existing, invoice);
+        var store = new CompanySnapshotStore(_context);
+        var kind = existing.Type == InvoiceType.Proforma ? DocumentSourceType.ProformaInvoice : DocumentSourceType.CommercialInvoice;
+        var snapshot = existing.CompanySnapshotJson is { } json ? CompanySnapshotRules.Parse(json) : null;
+        if (snapshot?.PaymentState == InvoicePaymentState.Draft || edit is not null)
+        {
+            if (edit is null || snapshot?.PaymentState != InvoicePaymentState.Draft)
+                throw new InvalidOperationException("Only a saved payment draft can use the payment review workflow.");
+            if (await new DocumentCurrencyGuard(_context).HasDownstreamAsync(kind, invoice.Id))
+                throw new InvalidOperationException("Cannot change draft payment with downstream sales documents.");
+            var review = await store.ReviewPaymentAsync(existing, invoice, selectedId, edit);
+            if (review.Selection.ConfirmationToken != token)
+                throw new InvalidOperationException("Review and confirm the current draft payment before saving.");
+            existing.CompanySnapshotJson = invoice.CompanySnapshotJson = CompanySnapshotRules.Serialize(review.Snapshot);
+        }
+        else
+        {
+            var manualChanged = (existing.BankInformation ?? "").Trim() != (invoice.BankInformation ?? "").Trim();
+            if ((snapshot?.InvoiceBankSelectionExplicit == true || snapshot?.PaymentState == InvoicePaymentState.Locked) &&
+                (manualChanged || existing.Currency != invoice.Currency))
+                throw new InvalidOperationException("Payment information and currency are locked for this invoice.");
+            if ((existing.Currency != invoice.Currency || manualChanged) &&
+                await new DocumentCurrencyGuard(_context).HasDownstreamAsync(kind, invoice.Id))
+                throw new InvalidOperationException("Cannot change currency or payment: this invoice has downstream sales documents.");
+            await store.PreserveOnUpdateAsync(existing, invoice);
+        }
         CopyHeader(invoice, existing);
         var inserted = SyncItems(invoice, existing);
         await _context.SaveChangesAsync();
+        if (transaction is not null) await transaction.CommitAsync();
         foreach (var (incoming, stored) in inserted)
         {
             incoming.Id = stored.Id;

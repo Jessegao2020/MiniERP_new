@@ -43,12 +43,13 @@ public static class InvoiceBankSelectionRules
                 throw new InvalidOperationException("The configured bank footer is hidden for this document type. Review Company Settings before selecting an account.");
             var account = eligible.SingleOrDefault(a => a.Id == requested)
                 ?? throw new InvalidOperationException($"Choose an active bank account for {currency}.");
-            if (!string.Equals(account.Beneficiary.Trim(), profile!.Name.Trim(), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("The selected bank beneficiary differs from the company name and cannot be represented by the current footer.");
             bank = CompanySnapshotRules.FreezeBank(account);
         }
         else
             bank = CompanySnapshotRules.SelectDefault(profile, currency);
+
+        if (selectedAccountId is not null)
+            ValidateBeneficiary(bank, profile!.Name, showsBank, hasManual);
 
         var effectiveTarget = EffectivePayment(bank, bankInformation, showsBank, legacy: false);
         Payment? effectiveSource = null;
@@ -73,7 +74,81 @@ public static class InvoiceBankSelectionRules
 
         return (new InvoiceBankSelection(options, effectiveTarget.Bank is null ? null : bank?.AccountId,
             token is not null, effectiveSource is null ? "" : Display(effectiveSource),
-            Display(effectiveTarget), token, hasManual, showsBank), bank);
+            Display(effectiveTarget), token, hasManual, showsBank)
+            { OptionsStamp = OptionsStamp(profile, type, currency) }, bank);
+    }
+
+    private static string Stamp(object value) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+
+    public static string OptionsStamp(CompanyProfile? profile, InvoiceType type, string currency) =>
+        Stamp(new { profile?.CompanyId, profile?.Revision, type, Currency = CompanySnapshotRules.Currency(currency) });
+
+    public static string SavedStamp(Invoice invoice) =>
+        Stamp(new { invoice.Id, invoice.CompanySnapshotJson, invoice.BankInformation });
+
+    public static string SavedDisplay(CompanySnapshot snapshot, string? manual) =>
+        Display(EffectivePayment(snapshot.Bank, manual, snapshot.ShowBank, snapshot.LegacyReconstruction));
+
+    public static void ValidateBeneficiary(CompanyBankSnapshot? bank, string name, bool show, bool manual)
+    {
+        if (!manual && show && bank is not null &&
+            !string.Equals(bank.Beneficiary.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The bank beneficiary differs from the company name. Choose a compatible account.");
+    }
+
+    public static void CheckOptions(InvoicePaymentEdit edit, string current)
+    {
+        if (edit.OptionsStamp != current)
+            throw new InvalidOperationException("Company settings have changed. Reload accounts and review your selection.");
+    }
+
+    public static (InvoiceBankSelection Selection, CompanySnapshot Snapshot) ReviewDraft(
+        CompanyProfile? profile, Invoice stored, Invoice proposed, Guid? selectedId, InvoicePaymentEdit edit)
+    {
+        var old = CompanySnapshotRules.Parse(stored.CompanySnapshotJson
+            ?? throw new InvalidOperationException("Missing saved payment snapshot."));
+        if (old.PaymentState != InvoicePaymentState.Draft || old.LegacyReconstruction ||
+            stored.Id != proposed.Id || stored.Type != proposed.Type)
+            throw new InvalidOperationException("Only a saved payment draft can change accounts.");
+        if (edit.SavedStamp != SavedStamp(stored))
+            throw new InvalidOperationException("Saved payment information changed. Reopen the draft.");
+        var currency = CompanySnapshotRules.Currency(proposed.Currency);
+        var manual = !string.IsNullOrWhiteSpace(proposed.BankInformation);
+        var next = old with { PaymentState = edit.KeepDraft ? InvoicePaymentState.Draft : InvoicePaymentState.Locked };
+        if (edit.KeepSavedBank)
+        {
+            if (selectedId is not null || currency != old.Currency)
+                throw new InvalidOperationException("Select a bank for the new currency.");
+            if (manual && old.InvoiceBankSelectionExplicit)
+                throw new InvalidOperationException("Choose Automatic before entering manual payment instructions.");
+        }
+        else
+        {
+            CheckOptions(edit, OptionsStamp(profile, stored.Type, currency));
+            if (profile is null || old.CompanyId != profile.CompanyId || old.Name != profile.Name)
+                throw new InvalidOperationException("Company identity changed. Create a new document to use the new company.");
+            var resolved = Resolve(profile, stored.Type, currency, null, selectedId, proposed.BankInformation);
+            if (resolved.Selection.ShowsConfiguredBank != old.ShowBank)
+                throw new InvalidOperationException("Bank visibility has changed. Restore the original setting or create a new document.");
+            next = next with { Currency = currency, Bank = resolved.Bank, InvoiceBankSelectionExplicit = selectedId.HasValue };
+        }
+
+        // Retain the saved values on ordinary saves, even after a default changes.
+        // Before releasing a draft ensure the printed account is still usable.
+        ValidateBeneficiary(next.Bank, next.Name, next.ShowBank, manual);
+        var from = EffectivePayment(old.Bank, stored.BankInformation, old.ShowBank, false);
+        var to = EffectivePayment(next.Bank, proposed.BankInformation, next.ShowBank, false);
+        if (to.Bank is not null && (!edit.KeepDraft || from != to) &&
+            (profile is null || profile.CompanyId != old.CompanyId || profile.Name != old.Name ||
+             !profile.BankAccounts.Any(a => a.IsActive && CompanySnapshotRules.FreezeBank(a) == next.Bank)))
+            throw new InvalidOperationException("Saved bank account has changed or is inactive. Select an active account.");
+        var confirm = from != to || !edit.KeepDraft || currency != old.Currency;
+        var token = confirm ? Stamp(new { edit.SavedStamp, stored.Type, currency, next.PaymentState,
+            next.Bank, next.InvoiceBankSelectionExplicit, From = from, To = to }) : null;
+        return (new InvoiceBankSelection([], next.Bank?.AccountId, confirm,
+            Display(from), Display(to), token, manual, next.ShowBank)
+            { IsDraftReview = true, Finalizing = !edit.KeepDraft }, next);
     }
 
     private static Payment EffectivePayment(CompanyBankSnapshot? bank, string? manual, bool showBank, bool legacy)
@@ -81,9 +156,9 @@ public static class InvoiceBankSelectionRules
         var text = string.IsNullOrWhiteSpace(manual) ? null : manual.Trim();
         // Mirror SavedDocumentRender: explicitly entered text suppresses the
         // configured footer unless this is a reconstructed legacy document.
-        // ID/address/intermediary are not the destination being compared.
+        // ID/intermediary are not the destination being compared.
         var effectiveBank = showBank && (legacy || text is null) && bank is not null
-            ? new PrintedAccount(bank.Currency, bank.Beneficiary, bank.BankName, bank.AccountNumber, bank.SwiftCode)
+            ? new PrintedAccount(bank.Currency, bank.Beneficiary, bank.BankName, bank.BankAddress, bank.AccountNumber, bank.SwiftCode)
             : null;
         return new Payment(effectiveBank, text);
     }
@@ -104,6 +179,6 @@ public static class InvoiceBankSelectionRules
         return chars.Length > 4 ? "••••" + chars[^4..] : "••••";
     }
 
-    private sealed record PrintedAccount(string Currency, string Beneficiary, string BankName, string Number, string SwiftCode);
+    private sealed record PrintedAccount(string Currency, string Beneficiary, string BankName, string Address, string Number, string SwiftCode);
     private sealed record Payment(PrintedAccount? Bank, string? Manual);
 }

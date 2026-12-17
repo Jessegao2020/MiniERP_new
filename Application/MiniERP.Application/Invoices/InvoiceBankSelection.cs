@@ -7,4 +7,13 @@ public sealed record InvoiceBankOption(Guid AccountId, string Label, string Bank
 public sealed record InvoiceBankSelection(IReadOnlyList<InvoiceBankOption> Options,
     Guid? SelectedAccountId, bool RequiresConfirmation, string SourcePaymentDisplay,
     string TargetPaymentDisplay, string? ConfirmationToken, bool UsesManualBankInformation,
-    bool ShowsConfiguredBank);
+    bool ShowsConfiguredBank)
+{
+    public string OptionsStamp { get; init; } = "";
+    public bool IsDraftReview { get; init; }
+    public bool Finalizing { get; init; }
+}
+
+/// <summary>Only new invoices can opt in. Stored state is authoritative for later edits.</summary>
+public sealed record InvoicePaymentEdit(bool KeepDraft, string OptionsStamp,
+    bool KeepSavedBank = false, string? SavedStamp = null);

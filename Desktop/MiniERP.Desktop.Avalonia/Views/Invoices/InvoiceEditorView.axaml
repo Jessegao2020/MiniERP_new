@@ -147,16 +147,22 @@
                     <TextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Text="Rate Snapshot" />
                     <TextBox Grid.Row="2" Grid.Column="3" IsReadOnly="True" Text="{Binding ExchangeRateDisplay}" />
 </Grid>
+<TextBlock IsVisible="{Binding !IsNew}" Text="{Binding SavedPayment}" TextWrapping="Wrap" />
 <TextBlock IsVisible="{Binding HasLockedBankSelection}" Opacity="0.7" TextWrapping="Wrap"
            Text="This document's selected bank account and currency are locked. Create a new document to use a different payment destination." />
-<Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="5" IsVisible="{Binding IsNew}">
+<StackPanel IsVisible="{Binding CanEditPayment}" Spacing="6">
+    <CheckBox Content="Keep payment editable (draft)" IsChecked="{Binding KeepPaymentDraft, Mode=TwoWay}" />
+    <TextBlock Text="{Binding DraftNotice}" TextWrapping="Wrap" Opacity="0.8" />
+    <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="5">
                     <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Text="Bank Account" />
                     <ComboBox Grid.Row="0" Grid.Column="1" MinWidth="320" MaxWidth="680" HorizontalAlignment="Left"
                               ItemsSource="{Binding BankChoices}" SelectedItem="{Binding SelectedBankChoice, Mode=TwoWay}"
                               IsEnabled="{Binding CanChooseBankAccount}" PlaceholderText="Choose a bank account" />
                     <TextBlock Grid.Row="1" Grid.Column="1" Opacity="0.7" TextWrapping="Wrap"
                                Text="{Binding BankSelectionNotice}" />
-</Grid>
+    </Grid>
+    <Button Content="Reload accounts" Click="ReloadAccounts_Click" HorizontalAlignment="Left" />
+</StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </Border>

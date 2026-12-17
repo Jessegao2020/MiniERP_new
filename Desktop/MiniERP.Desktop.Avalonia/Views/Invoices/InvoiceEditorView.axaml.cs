@@ -73,6 +73,8 @@ public partial class InvoiceEditorView : UserControl
             ViewModel.DueDate,
             ViewModel.CustomerPoDate,
             ViewModel.Currency,
+            ViewModel.KeepPaymentDraft,
+            KeepSavedBank = ViewModel.SelectedBankChoice?.Preserve,
             BankAccountId = ViewModel.SelectedBankChoice?.AccountId,
             ViewModel.ExchangeRateSnapshot,
             Items = ViewModel.Items.ToArray()
@@ -211,6 +213,7 @@ public partial class InvoiceEditorView : UserControl
 
     private async void ExportPdf_Click(object? sender, RoutedEventArgs e)
     {
+        if (!ViewModel.CanUseDocument()) return;
         if (!EnsurePositionEditorCommitted()) return;
         if (!ViewModel.TryPrepareForExport()) return;
         // Like Quotation: never export a document that has not been persisted.
@@ -241,6 +244,7 @@ public partial class InvoiceEditorView : UserControl
 
     private async void ExportXlsx_Click(object? sender, RoutedEventArgs e)
     {
+        if (!ViewModel.CanUseDocument()) return;
         if (!EnsurePositionEditorCommitted()) return;
         if (!ViewModel.TryPrepareForExport()) return;
         // Like Quotation: never export a document that has not been persisted.
@@ -273,6 +277,7 @@ public partial class InvoiceEditorView : UserControl
 
     private async void CreateCommercial_Click(object? sender, RoutedEventArgs e)
     {
+        if (!ViewModel.CanUseDocument()) return;
         if (ViewModel.Invoice.Type != InvoiceType.Proforma || _openingCommercialDraft) return;
         if (!EnsurePositionEditorCommitted()) return;
         _openingCommercialDraft = true;
@@ -295,6 +300,7 @@ public partial class InvoiceEditorView : UserControl
 
     private async void CreatePackingList_Click(object? sender, RoutedEventArgs e)
     {
+        if (!ViewModel.CanUseDocument()) return;
         if (!EnsurePositionEditorCommitted()) return;
         if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
         _dirtyMonitor.MarkClean();
@@ -304,6 +310,7 @@ public partial class InvoiceEditorView : UserControl
 
     private async void CreateContract_Click(object? sender, RoutedEventArgs e)
     {
+        if (!ViewModel.CanUseDocument()) return;
         if (!EnsurePositionEditorCommitted()) return;
         if (!await ViewModel.SaveAsync(ConfirmBankChangeAsync)) return;
         _dirtyMonitor.MarkClean();
@@ -311,10 +318,24 @@ public partial class InvoiceEditorView : UserControl
         CreateContractRequested?.Invoke(ViewModel.Invoice);
     }
 
+    private async void ReloadAccounts_Click(object? sender, RoutedEventArgs e)
+        => await ViewModel.ReloadBankChoicesAsync();
+
     private Task<bool> ConfirmBankChangeAsync(InvoiceBankSelection comparison)
     {
         var sameSummary = string.Equals(comparison.SourcePaymentDisplay,
             comparison.TargetPaymentDisplay, StringComparison.Ordinal);
+        if (comparison.IsDraftReview)
+        {
+            var warning = sameSummary && !comparison.Finalizing
+                ? "The masked summaries look alike. Verify the payment details before saving.\n\n" : "";
+            return ConfirmationDialog.ShowAsync(this, comparison.Finalizing ? "Finalize payment" : "Change draft payment",
+                $"Saved: {comparison.SourcePaymentDisplay}\nProposed: {comparison.TargetPaymentDisplay}\n\n" +
+                warning + (comparison.Finalizing
+                    ? "Save and permanently lock payment and currency? You can then export or convert this document."
+                    : "Save these payment changes to the draft?"),
+                comparison.Finalizing ? "Finalize" : "Save draft", "Cancel", width: 540, height: 300);
+        }
         return ConfirmationDialog.ShowAsync(this, "Confirm payment destination",
             $"This commercial invoice will carry different payment information from its source PI.\n\n" +
             $"Source PI: {comparison.SourcePaymentDisplay}\n" +

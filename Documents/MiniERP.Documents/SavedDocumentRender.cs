@@ -10,6 +10,8 @@ public sealed record SavedDocumentRender(DocumentRenderContext Context, string? 
     public static SavedDocumentRender From(CompanySnapshotRenderData data, string? manualBank = null)
     {
         var s = data.Snapshot;
+        if (s.PaymentState == InvoicePaymentState.Draft)
+            throw new InvalidOperationException("Finalize payment in Price / Terms before exporting this draft.");
         if (string.IsNullOrWhiteSpace(s.Name))
             throw new InvalidOperationException("Set and save the company name in Settings > Company, then save the draft again before exporting.");
         DocumentBankDetails? bank = null;

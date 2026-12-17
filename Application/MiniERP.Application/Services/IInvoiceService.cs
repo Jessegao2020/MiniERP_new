@@ -10,9 +10,12 @@ public interface IInvoiceService
     Task<IEnumerable<Invoice>> GetInvoicesByTypeAsync(InvoiceType type);
     Task<Invoice?> GetInvoiceByIdAsync(int id);
     Task<Invoice?> GetInvoiceByNumberAsync(string invoiceNumber);
+    Task<InvoiceBankSelection> ReviewPaymentAsync(Invoice invoice, Guid? selectedId, InvoicePaymentEdit edit);
+    Task UpdatePaymentAsync(Invoice invoice, Guid? selectedId, string? token, InvoicePaymentEdit edit);
+
     Task<InvoiceBankSelection> GetBankSelectionAsync(InvoiceType type, string currency,
         int? sourceProformaId, Guid? selectedAccountId, string? bankInformation);
-    Task CreateInvoiceAsync(Invoice invoice, Guid? selectedBankAccountId = null, string? bankConfirmationToken = null);
+    Task CreateInvoiceAsync(Invoice invoice, Guid? selectedBankAccountId = null, string? bankConfirmationToken = null, InvoicePaymentEdit? paymentEdit = null);
     Task UpdateInvoiceAsync(Invoice invoice);
     Task DeleteInvoiceAsync(int id);
 }

@@ -3,6 +3,7 @@ using ClosedXML.Excel;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MiniERP.ApplicationLayer.Invoices;
 using MiniERP.ApplicationLayer.Services;
 using MiniERP.Documents;
 using MiniERP.Domain;
@@ -117,11 +118,75 @@ try
     Check(converted.SourceDocumentId == pi.Id &&
         (await Snapshot(converted)).Snapshot.Bank?.AccountNumber == "TEST-USD-1551", "confirmed conversion freezes the reviewed destination");
 
+    var syntheticOutput = args.SingleOrDefault();
+    var staleOptions = new InvoicePaymentEdit(true, selection.OptionsStamp);
+    await Rejected(() => WritePayment(InvoiceDoc("PI-STALE", InvoiceType.Proforma), primary.Id, staleOptions),
+        "stale account list on creation", "settings have changed");
+
+    foreach (var kind in new[] { InvoiceType.Proforma, InvoiceType.Commercial })
+    {
+        var draft = InvoiceDoc(kind == InvoiceType.Proforma ? "PI-DRAFT" : "INV-DRAFT", kind);
+        var options = await Workflow(w => w.GetBankSelectionAsync(kind, "USD"));
+        var create = new InvoicePaymentEdit(true, options.OptionsStamp);
+        await WritePayment(draft, alternate.Id, create);
+        var original = (await Snapshot(draft)).Snapshot;
+        Check(original.PaymentState == InvoicePaymentState.Draft && original.Bank?.AccountId == alternate.Id,
+            "new document explicitly opted into payment draft");
+        await Rejected(async () => { SavedDocumentRender.From(await Snapshot(draft)); },
+            "payment draft export", "Finalize payment");
+        if (kind == InvoiceType.Proforma)
+            await Rejected(async () => { await Workflow(w => w.ConvertAsync(DocumentSourceType.ProformaInvoice,
+                draft.Id, InvoiceType.Commercial, alternate.Id)); }, "conversion before finalization", "Finalize the source");
+        draft = (await With<IInvoiceService, Invoice?>(s => s.GetInvoiceByIdAsync(draft.Id)))!;
+        var change = create with { SavedStamp = InvoiceBankSelectionRules.SavedStamp(draft) };
+        var review = await Workflow(w => w.ReviewPaymentAsync(draft, primary.Id, change));
+        Check(review.RequiresConfirmation && review.SourcePaymentDisplay.Contains("2002") &&
+            review.TargetPaymentDisplay.Contains("1551"), "draft review compares masked saved and proposed accounts");
+        await Rejected(() => WritePayment(draft, primary.Id, change), "unconfirmed draft update", "confirm the current draft");
+        Check((await Snapshot(draft)).Snapshot == original, "cancel or rejection preserves entire draft snapshot");
+        await Rejected(() => WritePayment(draft, primary.Id, change, "stale"), "invalid review", "confirm the current draft");
+        await WritePayment(draft, primary.Id, change, review.ConfirmationToken);
+        var replaced = (await Snapshot(draft)).Snapshot;
+        Check(replaced == (original with { Bank = CompanySnapshotRules.FreezeBank(
+            (await With<ICompanyProfileService, CompanyProfile?>(s => s.GetAsync()))!.BankAccounts.Single(a => a.Id == primary.Id)) }),
+            "replacement changes only the selected bank");
+        await Rejected(() => WritePayment(draft, primary.Id, change, review.ConfirmationToken),
+            "replayed draft confirmation", "Saved payment information changed");
+        var keep = change with { KeepSavedBank = true, SavedStamp = InvoiceBankSelectionRules.SavedStamp(draft) };
+        await WritePayment(draft, null, keep);
+        var finish = keep with { KeepDraft = false };
+        var final = await Workflow(w => w.ReviewPaymentAsync(draft, null, finish));
+        Check(final.Finalizing && final.RequiresConfirmation, "finalization requires confirmation even without a swap");
+        await Rejected(() => WritePayment(draft, null, finish), "unconfirmed finalization", "confirm the current draft");
+        await WritePayment(draft, null, finish, final.ConfirmationToken);
+        var locked = await Snapshot(draft);
+        Check(locked.Snapshot.PaymentState == InvoicePaymentState.Locked, "draft finalized");
+        await Rejected(() => WritePayment(draft, alternate.Id, change), "no reopening", "Only a saved payment draft");
+        CheckExports(draft, locked, "TEST-USD-1551", alternate.AccountNumber, draft.InvoiceNumber);
+    }
+
+    var changedManual = (await With<IInvoiceService, Invoice?>(s => s.GetInvoiceByIdAsync(converted.Id)))!;
+    changedManual.BankInformation = "Unreviewed override";
+    await Rejected(async () => { await Workflow(w => w.SavePreparedAsync(changedManual, false)); },
+        "automatic conversion cannot be overridden", "locked");
+    var pending = InvoiceDoc("PI-RETIRED", InvoiceType.Proforma);
+    var pendingCreate = new InvoicePaymentEdit(true,
+        (await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Proforma, "USD"))).OptionsStamp);
+    await WritePayment(pending, alternate.Id, pendingCreate);
+    var pendingEdit = pendingCreate with { SavedStamp = InvoiceBankSelectionRules.SavedStamp(pending) };
+    var pendingReview = await Workflow(w => w.ReviewPaymentAsync(pending, primary.Id, pendingEdit));
+
     await EditProfile(profile =>
     {
         var retired = profile.BankAccounts.Single(a => a.Id == alternate.Id);
         retired.IsActive = false;
     });
+    await Rejected(() => WritePayment(pending, primary.Id, pendingEdit, pendingReview.ConfirmationToken),
+        "settings changed after review", "settings have changed");
+    await WritePayment(pending, null, pendingEdit with { KeepSavedBank = true });
+    await Rejected(() => WritePayment(pending, null, pendingEdit with { KeepSavedBank = true, KeepDraft = false }),
+        "retired account on finalization", "inactive");
+    Check((await Snapshot(pending)).Snapshot.Bank?.AccountId == alternate.Id, "ordinary save preserved retired account");
     await Rejected(async () => { var error = await Workflow(w => w.SavePreparedAsync(pi, false,
         selectedBankAccountId: primary.Id)); if (error is not null) throw new InvalidOperationException(error); },
         "explicit swap on saved document");
@@ -138,7 +203,6 @@ try
           (await Snapshot(automatic)).Snapshot.Bank?.AccountNumber == primary.AccountNumber,
         "retirement and edits to defaults never rewrite earlier snapshots");
 
-    var syntheticOutput = args.SingleOrDefault();
     CheckExports(pi, await Snapshot(pi), alternate.AccountNumber, "TEST-USD-1551", "PI-SYNTHETIC-01");
     CheckExports(converted, await Snapshot(converted), "TEST-USD-1551", alternate.AccountNumber, "INV-CONVERTED-SYNTHETIC");
     var legacy = SavedDocumentRender.From(await Snapshot(pi), "Previously entered manual payment text");
@@ -191,6 +255,12 @@ try
         using var scope = provider.CreateScope();
         return await run(scope.ServiceProvider.GetRequiredService<TService>());
     }
+    async Task WritePayment(Invoice invoice, Guid? selected, InvoicePaymentEdit edit, string? token = null)
+    {
+        var error = await Workflow(w => w.SavePreparedAsync(invoice, invoice.Id == 0,
+            selectedBankAccountId: selected, bankConfirmationToken: token, paymentEdit: edit));
+        if (error is not null) throw new InvalidOperationException(error);
+    }
     async Task Save(Invoice invoice, Guid? selected = null)
     {
         var error = await Workflow(w => w.SavePreparedAsync(invoice, true, selectedBankAccountId: selected));
@@ -213,9 +283,9 @@ static void Check(bool ok, string label)
     if (!ok) throw new Exception("FAIL: " + label);
     Console.WriteLine("PASS: " + label);
 }
-static async Task Rejected(Func<Task> action, string label)
+static async Task Rejected(Func<Task> action, string label, string? reason = null)
 {
     try { await action(); }
-    catch (InvalidOperationException) { Console.WriteLine("PASS: rejected " + label); return; }
+    catch (InvalidOperationException e) when (reason is null || e.Message.Contains(reason, StringComparison.OrdinalIgnoreCase)) { Console.WriteLine("PASS: rejected " + label); return; }
     throw new Exception("FAIL: accepted " + label);
 }
