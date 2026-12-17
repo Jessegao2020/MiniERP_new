@@ -202,6 +202,89 @@ try
     changedManual.BankInformation = "Unreviewed override";
     await Rejected(async () => { await Workflow(w => w.SavePreparedAsync(changedManual, false)); },
         "automatic conversion cannot be overridden", "locked");
+    // Existing automatic records must not acquire an unreviewed manual override.
+    var autoEdit = InvoiceDoc("INV-OLD-AUTO", InvoiceType.Commercial);
+    await Save(autoEdit);
+    var existingEdit = new InvoicePaymentEdit(false, "", SavedStamp: InvoiceBankSelectionRules.SavedStamp(autoEdit),
+        ReviewExisting: true);
+    autoEdit.BankInformation = "Synthetic beneficiary change";
+    await Rejected(async () => { await Workflow(w => w.SavePreparedAsync(autoEdit, false)); },
+        "unreviewed automatic override", "confirm the current payment");
+    var overrideReview = await Workflow(w => w.ReviewPaymentAsync(autoEdit, null, existingEdit));
+    Check(overrideReview.RequiresConfirmation && overrideReview.ReviewingSavedPayment, "review automatic override");
+    await WritePayment(autoEdit, null, existingEdit, overrideReview.ConfirmationToken);
+    Check(SavedDocumentRender.From(await Snapshot(autoEdit), autoEdit.BankInformation).Context.Bank is null,
+        "confirmed manual destination suppresses saved footer");
+
+    // Deliberately move defaults and edit the company address between documents.
+    await EditProfile(p =>
+    {
+        p.ShowBankOnQuotation = true;
+        p.ShowBankOnPackingList = true;
+        p.Street = "Source address";
+    });
+    var quote = new Quotation { QuotationNumber = "Q-INHERIT", CustomerId = customerId, UserId = userId,
+        CustomerNameSnapshot = "Example Buyer", Currency = "USD", ExchangeRate = 7m };
+    await With<IQuotationService, bool>(async service => { await service.CreateQuotationAsync(quote); return true; });
+    await EditProfile(p =>
+    {
+        p.Street = "Current address";
+        p.BankAccounts.Single(a => a.Id == primary.Id).IsDefault = false;
+        p.BankAccounts.Single(a => a.Id == alternate.Id).IsDefault = true;
+    });
+    var suggested = await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Proforma, "USD",
+        quote.Id, sourceType: DocumentSourceType.Quotation));
+    Check(suggested.SuggestedSourceAccountId == primary.Id && suggested.RequiresConfirmation,
+        "quotation account preferred over a different current default");
+    var inheritedPi = InvoiceDoc("PI-INHERIT", InvoiceType.Proforma);
+    inheritedPi.SourceDocumentType = DocumentSourceType.Quotation;
+    inheritedPi.SourceDocumentId = quote.Id;
+    inheritedPi.SourceDocumentNumber = quote.QuotationNumber;
+    await Rejected(() => Save(inheritedPi), "quotation destination change", "Confirm the payment");
+    await Save(inheritedPi, suggested.SuggestedSourceAccountId);
+    var derivedPi = (await Snapshot(inheritedPi)).Snapshot;
+    Check(derivedPi.Street == "Source address" && derivedPi.Bank?.AccountId == primary.Id,
+        "PI inherits source address and selected account");
+    var contract = new Contract { ContractNumber = "CON-INHERIT", CustomerId = customerId, UserId = userId,
+        Currency = "USD", ExchangeRate = 7m, SourceDocumentType = DocumentSourceType.ProformaInvoice,
+        SourceDocumentId = inheritedPi.Id, SourceDocumentNumber = inheritedPi.InvoiceNumber };
+    await With<IContractService, bool>(async service => { await service.CreateContractAsync(contract); return true; });
+    var savedContract = CompanySnapshotRules.Parse(contract.CompanySnapshotJson!);
+    Check(savedContract.Bank?.AccountId == primary.Id && savedContract.Street == "Source address",
+        "PI to contract preserves active source account and branding");
+    var contractSuggestion = await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Commercial, "USD",
+        contract.Id, sourceType: DocumentSourceType.Contract));
+    Check(contractSuggestion.SuggestedSourceAccountId == primary.Id && contractSuggestion.RequiresConfirmation,
+        "contract to invoice review detects current default change");
+    var inheritedInvoice = InvoiceDoc("INV-INHERIT", InvoiceType.Commercial);
+    inheritedInvoice.SourceDocumentType = DocumentSourceType.Contract;
+    inheritedInvoice.SourceDocumentId = contract.Id;
+    inheritedInvoice.SourceDocumentNumber = contract.ContractNumber;
+    await Save(inheritedInvoice, contractSuggestion.SuggestedSourceAccountId);
+    CheckExports(inheritedInvoice, await Snapshot(inheritedInvoice), "TEST-USD-1551", alternate.AccountNumber, "INV-INHERIT");
+    contract.BankInformation = "Blocked override";
+    await Rejected(async () => { await With<IContractService, bool>(async service =>
+        { await service.UpdateContractAsync(contract); return true; }); }, "contract override after conversion", "downstream");
+
+    async Task<CompanySnapshot> Pack(Invoice invoice, string number)
+    {
+        var document = new PackingList { PackingListNumber = number, CustomerId = customerId, UserId = userId,
+            SourceDocumentType = invoice.Type == InvoiceType.Proforma ? DocumentSourceType.ProformaInvoice
+                : DocumentSourceType.CommercialInvoice, SourceDocumentId = invoice.Id,
+            SourceDocumentNumber = invoice.InvoiceNumber };
+        await With<IPackingListService, bool>(async service => { await service.CreatePackingListAsync(document); return true; });
+        return CompanySnapshotRules.Parse(document.CompanySnapshotJson!);
+    }
+    var shipped = await Pack(inheritedInvoice, "PL-INHERIT");
+    Check(shipped.Bank?.AccountId == primary.Id && shipped.Street == "Source address" && shipped.ShowBank,
+        "invoice to PL keeps the source bank and branding");
+    Check((await Pack(autoEdit, "PL-MANUAL")).Bank is null, "PL does not replace manual text with a different account");
+    await EditProfile(p =>
+    {
+        p.BankAccounts.Single(a => a.Id == alternate.Id).IsDefault = false;
+        p.BankAccounts.Single(a => a.Id == primary.Id).IsDefault = true;
+    });
+
     var pending = InvoiceDoc("PI-RETIRED", InvoiceType.Proforma);
     var pendingCreate = new InvoicePaymentEdit(true,
         (await Workflow(w => w.GetBankSelectionAsync(InvoiceType.Proforma, "USD"))).OptionsStamp);
@@ -214,6 +297,19 @@ try
         var retired = profile.BankAccounts.Single(a => a.Id == alternate.Id);
         retired.IsActive = false;
     });
+    Check((await Pack(pi, "PL-INACTIVE")).Bank is null, "PL cannot substitute another account for a retired source");
+    var fallback = new Contract { ContractNumber = "CON-RETIRED", CustomerId = customerId, UserId = userId,
+        Currency = "USD", ExchangeRate = 7m, SourceDocumentType = DocumentSourceType.ProformaInvoice,
+        SourceDocumentId = pi.Id, SourceDocumentNumber = pi.InvoiceNumber };
+    Task<bool> SaveFallback() => With<IContractService, bool>(async service =>
+        { await service.CreateContractAsync(fallback); return true; });
+    var contractReview = await With<ICompanySnapshotReader, InvoiceBankSelection>(s => s.ReviewContractAsync(fallback));
+    Check(contractReview.RequiresConfirmation, "contract substitute must be reviewed");
+    await Rejected(() => SaveFallback(), "unapproved contract substitute", "confirm the current contract");
+    fallback.PaymentConfirmationToken = contractReview.ConfirmationToken;
+    await SaveFallback();
+    Check(CompanySnapshotRules.Parse(fallback.CompanySnapshotJson!).Bank?.AccountId == primary.Id,
+        "confirmed contract substitute captured");
     await Rejected(() => WritePayment(pending, primary.Id, pendingEdit, pendingReview.ConfirmationToken),
         "settings changed after review", "settings have changed");
     await WritePayment(pending, null, pendingEdit with { KeepSavedBank = true });

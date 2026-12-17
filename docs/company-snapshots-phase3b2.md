@@ -1,50 +1,74 @@
-# Company snapshots 3B-2 — payment drafts
+# Company snapshots 3B-2 — payment drafts and derived documents
 
-The maintainer accepted 3B-1 on feature/invoice-bank-selection at 1cdba000.
-This candidate on feature/invoice-payment-drafts awaits desktop acceptance.
-Payment status applies only to the destination and currency. It does not
-represent issuance, payment received, or a lock on the rest of an invoice.
+Base feature/invoice-bank-selection at 1cdba000. Candidate branch
+feature/invoice-payment-drafts awaits native desktop acceptance.
+Payment status covers currency and payment instructions only. It does
+not imply that an invoice was sent or paid, or lock unrelated fields.
 
-## Decisions
+## Saving and releasing invoices
 
-- Existing JSON without PaymentState remains Standard. No migration or
-  inference from age, exports, or absence of downstream records. Use this
-  build consistently with draft data. Older binaries do not enforce the flag.
-- New PI and commercial invoice editors offer an unchecked payment draft option.
-  Leaving it off preserves the first-save selection policy. New commercial
-  conversions from a PI also lock automatic and manual destinations when
-  the user confirmed a change. Unchanged conversions keep normal currency rules.
-- An opted-in draft defaults to keeping the saved bank on reopen. The user
-  can explicitly request Automatic, choose an active same-currency account,
-  or use manual instructions with Automatic. Currency conversion resets the
-  picker. Only the payment portion changes. Brand, logo and origin remain.
-- Review compares the saved and proposed printed destination. The repository
-  rechecks the saved snapshot, manual text, profile revision on fresh selection,
-  confirmation, and downstream guard inside the SQLite write transaction.
-  The revision check also protects first saves from stale desktop choices.
-- Clear the option and save to confirm the one-way payment lock. Inactive or
-  modified accounts must be reselected before release. The normal saved
-  render path and creation of invoices, contracts and packing lists from
-  an invoice reject a source still in draft. No changes to their templates,
-  other inheritance rules, MCP access or general document lifecycle.
+- In the desktop editor with a configured company, new PI and commercial
+  invoices start with Keep payment editable (draft) selected. Normal Save
+  retains this status. A saved draft can change prices, currency, or account.
+  The picker starts on Keep saved payment. Choosing Automatic explicitly
+  requests the current default. Manual Bank Information overrides Automatic.
+- A currency change resets the picker. An incompatible account is never
+  carried into another currency. The original logo and company stay intact.
+- Clearing the checkbox and saving, exporting or starting a conversion
+  prompts for a permanent payment lock. Cancelling that review writes nothing.
+  Confirming saves and locks before file selection or opening a derived editor.
+  Cancelling a subsequent file picker does not undo the lock.
+- Prior records without PaymentState remain Standard. No existing record
+  is inferred to be a draft. Old explicit selections stay locked. Automatic
+  records require review if their actual printed payment changes. Downstream
+  references prevent currency and payment changes. New headless requests
+  without a desktop edit still use the previous creation contract.
+- Use the same build for a shared database. The flags live in snapshot
+  JSON and older binaries cannot enforce them. No schema migration.
+- The repository checks the saved payment, company revision on fresh
+  selection, downstream links and confirmation inside the write transaction.
+  Only active accounts in the document currency can be selected. A retired
+  saved draft account must be replaced before it can be printed.
+
+## Source rules
+
+Use the persisted source identity, logo and address when company ID and
+printed name still match. A changed identity requires separate creation.
+Unidentified legacy branding uses current company settings for new documents.
+Target visibility settings apply. The source document is never rewritten.
+
+- For existing conversion paths from quotations, contracts and invoices,
+  invoice editors suggest the active, unchanged, printed source account.
+  Automatic still means the current default. Callers can request the source
+  suggestion via GetBankSelectionAsync and pass the ID to ConvertAsync.
+- Invoice and contract saves compare printed destinations, including
+  manual instructions. Changes require confirmation, checked again at save.
+  A contract prefers the eligible source account and otherwise proposes
+  the current same-currency default. Subsequent edits also require review.
+- A linked packing list uses only the eligible printed source account.
+  Manual, hidden or retired accounts result in an omitted footer. PL has
+  no payment editor. A standalone PL still has no currency or bank.
+- No new conversion paths, document templates, intermediary bank layout,
+  MCP writes or full issuance workflow are included.
 
 ## Acceptance
 
-Use a disposable profile with synthetic customers and two active USD accounts.
 Run dotnet run --project tests/MiniERP.InvoiceBankIntegration -c Release
-and dotnet build Desktop/MiniERP.Desktop.Avalonia -c Release. The existing
-matrix also exercises invoice, snapshot, migration and headless regressions.
+and dotnet build Desktop/MiniERP.Desktop.Avalonia -c Release.
+Use a disposable desktop profile and synthetic data only.
 
-1. For each invoice type, opt in before saving with the alternate account.
-   Reopen and verify the masked saved payment. Export and conversion must wait.
-2. Pick the default. Cancel the review and reopen without saving. Verify
-   the original account. Repeat and confirm. Verify the new masked account.
-3. Check currency conversion resets the selection. Change company settings
-   while a fresh selection is pending. Save must require a refresh.
-4. Clear the draft checkbox, save and cancel. Confirm on a second try.
-   Check that payment and currency are locked. Verify the same account
-   appears in PDF and XLSX after editing the company default.
-5. Open pre-existing documents. They must never become editable payment drafts.
-   Confirm the normal (unchecked) new document path still works.
+1. Save a PI and a commercial invoice using a nondefault USD account.
+   Reopen, change the account and cancel review. Check original facts in
+   a fresh editor. Confirm on another attempt. Check the masked destination.
+2. Switch USD to CNY. Check prices, line identity and absence of USD account.
+   Modify the profile while a new account selection is pending and verify
+   the editor asks to reload the list.
+3. Cancel finalization, reopen and verify draft state. Confirm, then check
+   PDF and XLSX and verify payment and currency are locked.
+4. Change the default account between quotation, PI, contract, invoice
+   and PL. Check source branding, selected bank and cancellation on override.
+   Retire the source account and check the PL omits payment instructions.
+5. Check old automatic records require confirmation on manual text changes
+   and saved explicit selections remain protected.
 
-CI samples use synthetic data only. Native checks remain separate from CI.
+CI samples are synthetic. Native desktop checks remain separate.

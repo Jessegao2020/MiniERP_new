@@ -44,7 +44,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: minierp-finalized-invoices-${{ matrix.os }}
-          path: ${{ runner.temp }}/minierp-synthetic-invoice-exports/*-DRAFT.*
+          path: |
+            ${{ runner.temp }}/minierp-synthetic-invoice-exports/*-DRAFT.*
+            ${{ runner.temp }}/minierp-synthetic-invoice-exports/INV-INHERIT.*
           if-no-files-found: error
 
       - name: Contract SQLite integration
