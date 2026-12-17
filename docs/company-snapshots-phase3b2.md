@@ -12,7 +12,8 @@ represent issuance, payment received, or a lock on the rest of an invoice.
   build consistently with draft data. Older binaries do not enforce the flag.
 - New PI and commercial invoice editors offer an unchecked payment draft option.
   Leaving it off preserves the first-save selection policy. New commercial
-  conversions from a PI also lock automatic and manual destinations.
+  conversions from a PI also lock automatic and manual destinations when
+  the user confirmed a change. Unchanged conversions keep normal currency rules.
 - An opted-in draft defaults to keeping the saved bank on reopen. The user
   can explicitly request Automatic, choose an active same-currency account,
   or use manual instructions with Automatic. Currency conversion resets the

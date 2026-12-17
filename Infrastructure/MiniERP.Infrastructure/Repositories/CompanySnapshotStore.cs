@@ -93,7 +93,7 @@ public sealed class CompanySnapshotStore(ApplicationDbContext db) : ICompanySnap
             {
                 Bank = bank, InvoiceBankSelectionExplicit = selectedAccountId is not null,
                 PaymentState = edit?.KeepDraft == true ? InvoicePaymentState.Draft :
-                    source is not null ? InvoicePaymentState.Locked : InvoicePaymentState.Standard
+                    selection.RequiresConfirmation ? InvoicePaymentState.Locked : InvoicePaymentState.Standard
             });
     }
 
